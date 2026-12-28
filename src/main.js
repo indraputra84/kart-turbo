@@ -1,0 +1,375 @@
+import * as THREE from '../vendor/three.module.min.js';
+import { TRACKS } from './tracks.js';
+import { KartGame, TUNING_SCHEMA } from './game.js';
+import { AudioEngine } from './audio.js';
+
+const $ = (id) => document.getElementById(id);
+const canvas = $('game-canvas');
+const minimap = $('minimap');
+const mctx = minimap.getContext('2d');
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1));
+renderer.setSize(window.innerWidth, window.innerHeight, false);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = false;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 2200);
+const audio = new AudioEngine();
+let bounds = null;
+let lastPhase = 'menu';
+
+function formatTime(seconds) {
+  if (!Number.isFinite(seconds)) return '--:--.--';
+  const m = Math.floor(seconds / 60);
+  const s = Math.floor(seconds % 60);
+  const ms = Math.floor((seconds % 1) * 100);
+  return `${m}:${String(s).padStart(2, '0')}.${String(ms).padStart(2, '0')}`;
+}
+
+function ordinal(n) {
+  return ['1st', '2nd', '3rd', '4th'][n - 1] || `${n}th`;
+}
+
+function drawMinimap(data) {
+  const track = data.track;
+  const w = minimap.width;
+  const h = minimap.height;
+  mctx.clearRect(0, 0, w, h);
+  if (!bounds) return;
+  const pad = 14;
+  const sx = (w - pad * 2) / bounds.w;
+  const sz = (h - pad * 2) / bounds.h;
+  const scale = Math.min(sx, sz);
+  const ox = (w - bounds.w * scale) / 2;
+  const oz = (h - bounds.h * scale) / 2;
+  const map = (x, z) => [ox + (x - bounds.minX) * scale, oz + (z - bounds.minZ) * scale];
+
+  mctx.beginPath();
+  track.points.forEach((p, i) => {
+    const [x, y] = map(p.x, p.z);
+    if (i === 0) mctx.moveTo(x, y);
+    else mctx.lineTo(x, y);
+  });
+  mctx.closePath();
+  mctx.strokeStyle = 'rgba(255,255,255,0.28)';
+  mctx.lineWidth = 8;
+  mctx.lineJoin = 'round';
+  mctx.stroke();
+  mctx.strokeStyle = track.def.accent;
+  mctx.lineWidth = 3.5;
+  mctx.stroke();
+
+  const [fx, fy] = map(track.points[0].x, track.points[0].z);
+  mctx.fillStyle = '#ffffff';
+  mctx.fillRect(fx - 3, fy - 3, 6, 6);
+
+  for (const r of data.racersList) {
+    const [x, y] = map(r.x, r.z);
+    mctx.beginPath();
+    mctx.arc(x, y, r.isPlayer ? 4.8 : 3.4, 0, Math.PI * 2);
+    mctx.fillStyle = '#' + new THREE.Color(r.kart.baseColor).getHexString();
+    mctx.fill();
+    if (r.isPlayer) {
+      mctx.strokeStyle = '#ffffff';
+      mctx.lineWidth = 1.8;
+      mctx.stroke();
+    }
+  }
+}
+
+const ui = {
+  renderTrackCards(bestLaps = {}, selectedId = TRACKS[0].id) {
+    const wrap = $('track-cards');
+    wrap.innerHTML = '';
+    for (const t of TRACKS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'track-card' + (t.id === selectedId ? ' selected' : '');
+      btn.dataset.trackId = t.id;
+      btn.style.setProperty('--card-accent', t.accent);
+      const swatch = document.createElement('div');
+      swatch.className = 'track-swatch';
+      swatch.style.background = t.cardGradient;
+      const name = document.createElement('div');
+      name.className = 'track-name';
+      name.textContent = t.name;
+      const sub = document.createElement('div');
+      sub.className = 'track-sub';
+      sub.textContent = t.subtitle;
+      const meta = document.createElement('div');
+      meta.className = 'track-meta';
+      const diff = document.createElement('span');
+      diff.className = 'pill';
+      diff.textContent = t.difficulty;
+      const best = document.createElement('span');
+      best.className = 'pill';
+      best.textContent = `Best ${formatTime(bestLaps[t.id] || Infinity)}`;
+      meta.append(diff, best);
+      btn.append(swatch, name, sub, meta);
+      btn.addEventListener('click', () => {
+        audio.unlock();
+        audio.click();
+        game.loadTrack(t.id);
+      });
+      wrap.append(btn);
+    }
+  },
+  setTrackInfo(def, track, bestLaps = {}) {
+    document.documentElement.style.setProperty('--accent', def.accent);
+    let minX = Infinity; let maxX = -Infinity; let minZ = Infinity; let maxZ = -Infinity;
+    for (const p of track.points) {
+      minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+      minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z);
+    }
+    bounds = { minX, minZ, w: Math.max(1, maxX - minX), h: Math.max(1, maxZ - minZ) };
+    this.renderTrackCards(bestLaps, def.id);
+  },
+  setPhase(phase) {
+    $('menu').classList.toggle('hidden', phase !== 'menu');
+    $('hud').classList.toggle('hidden', phase === 'menu' || phase === 'finished');
+    $('pause').classList.toggle('hidden', phase !== 'paused');
+    $('results').classList.toggle('hidden', phase !== 'finished');
+    $('touch').classList.toggle('active', phase === 'racing' || phase === 'countdown');
+    if (phase === 'menu' || phase === 'finished') {
+      const sdk = window.OpenDesignGameSDK;
+      sdk?.lifecycle?.gameplayStop?.();
+    } else if (phase !== lastPhase) {
+      window.OpenDesignGameSDK?.lifecycle?.gameplayStart?.();
+    }
+    lastPhase = phase;
+  },
+  setCount(value) {
+    $('countdown').textContent = value === '' ? '' : String(value);
+  },
+  setToast(text) {
+    $('toast').textContent = text;
+    $('toast').classList.toggle('hidden', !text);
+  },
+  pulseItem() {
+    const el = $('item-slot');
+    el.classList.remove('pop');
+    void el.offsetWidth;
+    el.classList.add('pop');
+  },
+  updateHud(data) {
+    if (data.phase === 'menu' || data.phase === 'finished') return;
+    const pos = `${ordinal(data.position)} / ${data.racers}`;
+    const lap = `${data.lap} / ${data.laps}`;
+    const time = formatTime(data.time);
+    const speed = String(data.speedKmh);
+    const posEl = $('hud-pos');
+    if (posEl.textContent !== pos) posEl.textContent = pos;
+    const lapEl = $('hud-lap');
+    if (lapEl.textContent !== lap) lapEl.textContent = lap;
+    $('hud-time').textContent = time;
+    const spdEl = $('hud-speed-num');
+    if (spdEl.textContent !== speed) spdEl.textContent = speed;
+
+    const item = data.item;
+    $('item-icon').textContent = item ? item.icon : '—';
+    $('item-label').textContent = item ? item.label : 'NO ITEM';
+    $('item-key').textContent = item ? 'Press E / tap ITEM' : 'Hit ? boxes';
+
+    const charge = Math.min(1, data.driftCharge / 1.6);
+    $('drift-fill').style.width = `${Math.round(charge * 100)}%`;
+    $('boost-tag').textContent = data.star ? '⭐ INVINCIBLE' : data.boosting ? '🔥 TURBO BOOST' : '';
+    $('wrong-way').classList.toggle('hidden', !data.wrongWay);
+    drawMinimap(data);
+  },
+  showResults(result) {
+    $('result-title').textContent = `${ordinal(result.position)} Place!`;
+    $('result-sub').textContent = `${result.trackName} · 3 laps`;
+    $('result-time').textContent = formatTime(result.totalTime);
+    $('result-best').textContent = formatTime(result.bestLap);
+    const list = $('result-standings');
+    list.innerHTML = '';
+    for (const row of result.standings) {
+      const div = document.createElement('div');
+      div.className = 'standing-row' + (row.isPlayer ? ' you' : '');
+      const place = document.createElement('span');
+      place.className = 'standing-place';
+      place.textContent = ordinal(row.place);
+      const name = document.createElement('span');
+      name.textContent = row.name + (row.isPlayer ? ' (YOU)' : '');
+      const t = document.createElement('span');
+      t.className = 'standing-time';
+      t.textContent = row.time;
+      div.append(place, name, t);
+      list.append(div);
+    }
+  },
+};
+
+const game = new KartGame({ scene, camera, renderer, canvas, ui, audio });
+const requestedTrack = new URLSearchParams(window.location.search).get('track');
+if (requestedTrack && TRACKS.some((t) => t.id === requestedTrack)) game.loadTrack(requestedTrack);
+ui.setTrackInfo(game.track.def, game.track, game.bestLaps);
+
+// Tier-1 SDK: non-blocking init, storage hydration and lifecycle hooks.
+const sdk = window.OpenDesignGameSDK;
+sdk?.init?.();
+sdk?.lifecycle?.firstFrameReady?.();
+sdk?.lifecycle?.ready?.();
+sdk?.platform?.onAudioChange?.((enabled) => setMute(!enabled));
+sdk?.platform?.onPauseChange?.((paused) => {
+  if (paused) game.pause();
+  else game.resume();
+});
+const storage = sdk?.storage || {
+  async getJson(key) { return JSON.parse(localStorage.getItem(key) || 'null'); },
+  async setJson(key, val) { localStorage.setItem(key, JSON.stringify(val)); },
+};
+game.setStorage(storage);
+game.loadBestLaps();
+
+function setMute(muted) {
+  audio.setMuted(muted);
+  $('mute-btn').textContent = muted ? '🔇' : '🔊';
+  $('mute-btn').setAttribute('aria-pressed', String(muted));
+}
+$('mute-btn').addEventListener('click', () => {
+  audio.unlock();
+  audio.click();
+  setMute(audio.toggleMute());
+});
+
+// Non-blocking tuning.json fetch
+fetch('./tuning.json')
+  .then((r) => (r.ok ? r.json() : null))
+  .then((cfg) => {
+    if (!cfg || typeof cfg !== 'object') return;
+    const schema = cfg.params || cfg;
+    for (const [k, spec] of Object.entries(schema)) {
+      if (k in game.tuning && typeof spec === 'number') game.tuning[k] = spec;
+    }
+  })
+  .catch(() => {});
+
+// Keyboard input
+const keys = new Set();
+const keyMap = {
+  KeyW: 'throttle', ArrowUp: 'throttle',
+  KeyS: 'brake', ArrowDown: 'brake',
+  Space: 'drift', ShiftLeft: 'drift', ShiftRight: 'drift',
+};
+function syncKeyboard() {
+  const inp = game.input;
+  inp.throttle = keys.has('KeyW') || keys.has('ArrowUp');
+  inp.brake = keys.has('KeyS') || keys.has('ArrowDown');
+  const left = keys.has('KeyA') || keys.has('ArrowLeft');
+  const right = keys.has('KeyD') || keys.has('ArrowRight');
+  inp.steer = (right ? 1 : 0) - (left ? 1 : 0);
+  inp.drift = keys.has('Space') || keys.has('ShiftLeft') || keys.has('ShiftRight');
+}
+window.addEventListener('keydown', (e) => {
+  audio.unlock();
+  if (e.code in keyMap || e.code.startsWith('Arrow')) e.preventDefault();
+  if (e.repeat) return;
+  if (e.code === 'KeyE' || e.code === 'KeyX' || e.code === 'KeyJ') game.input.useItem = true;
+  if (e.code === 'KeyP' || e.code === 'Escape') {
+    if (game.phase === 'racing' || game.phase === 'countdown' || game.phase === 'paused') game.togglePause();
+  }
+  if (e.code === 'KeyR' && game.phase !== 'menu') game.restart();
+  if (e.code === 'KeyM') setMute(audio.toggleMute());
+  if (e.code === 'Enter' && (game.phase === 'menu' || game.phase === 'finished')) game.startRace();
+  keys.add(e.code);
+  syncKeyboard();
+});
+window.addEventListener('keyup', (e) => {
+  keys.delete(e.code);
+  syncKeyboard();
+});
+window.addEventListener('blur', () => {
+  keys.clear();
+  syncKeyboard();
+  if (game.phase === 'racing') game.pause();
+});
+
+// Buttons
+$('start').addEventListener('click', () => {
+  audio.unlock();
+  audio.click();
+  game.startRace();
+});
+$('resume-btn').addEventListener('click', () => { audio.click(); game.resume(); });
+$('pause-restart-btn').addEventListener('click', () => { audio.click(); game.restart(); });
+$('pause-menu-btn').addEventListener('click', () => { audio.click(); game.showMenu(); });
+$('again-btn').addEventListener('click', () => { audio.click(); game.restart(); });
+$('next-btn').addEventListener('click', () => { audio.click(); game.nextTrack(); });
+$('results-menu-btn').addEventListener('click', () => { audio.click(); game.showMenu(); });
+
+// Touch controls
+function bindTouch(id, onDown, onUp) {
+  const el = $(id);
+  el.addEventListener('pointerdown', (e) => { e.preventDefault(); audio.unlock(); onDown(); });
+  for (const evt of ['pointerup', 'pointercancel', 'pointerleave']) {
+    el.addEventListener(evt, (e) => { e.preventDefault(); onUp(); });
+  }
+}
+bindTouch('t-left', () => { game.input.steer = -1; }, () => { if (game.input.steer < 0) game.input.steer = 0; });
+bindTouch('t-right', () => { game.input.steer = 1; }, () => { if (game.input.steer > 0) game.input.steer = 0; });
+bindTouch('t-gas', () => { game.input.throttle = true; }, () => { game.input.throttle = false; });
+bindTouch('t-brake', () => { game.input.brake = true; }, () => { game.input.brake = false; });
+bindTouch('t-drift', () => { game.input.drift = true; }, () => { game.input.drift = false; });
+bindTouch('t-item', () => { game.input.useItem = true; }, () => {});
+
+window.addEventListener('resize', () => {
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, renderer.getPixelRatio()));
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+});
+
+window.__omGame = {
+  getState: () => game.getState(),
+  getStats: () => game.getStats(),
+  sendAction: (action, payload) => {
+    const name = typeof action === 'string' ? action : action?.action;
+    return game.sendAction(name, payload || (typeof action === 'object' ? action : null));
+  },
+  runSelfTests: () => game.runSelfTests(),
+  tuning: {
+    get: () => ({ ...game.tuning }),
+    set: (patch) => {
+      for (const [k, v] of Object.entries(patch || {})) {
+        if (k in game.tuning && typeof v === 'number') game.tuning[k] = v;
+      }
+      return { ...game.tuning };
+    },
+    schema: TUNING_SCHEMA,
+  },
+};
+
+// Main loop
+let last = performance.now();
+let smoothFps = 60;
+let slowSeconds = 0;
+let qualityReduced = false;
+function frame(now) {
+  const rawDt = Math.max(0.001, (now - last) / 1000);
+  last = now;
+  smoothFps = smoothFps * 0.9 + (1 / rawDt) * 0.1;
+  game.fps = Math.round(smoothFps);
+  if (!qualityReduced && smoothFps < 32) {
+    slowSeconds += rawDt;
+    if (slowSeconds > 2.5) {
+      renderer.setPixelRatio(0.8);
+      qualityReduced = true;
+    }
+  } else if (smoothFps > 45) {
+    slowSeconds = 0;
+  }
+  let remaining = Math.min(0.25, rawDt);
+  while (remaining > 0.0001) {
+    const step = Math.min(1 / 30, remaining);
+    game.step(step);
+    remaining -= step;
+  }
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
