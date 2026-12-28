@@ -403,14 +403,21 @@ function lockLandscape() {
   updateRotateHint();
 }
 
+let fsPending = false;
 function enterFullscreen() {
+  if (fsPending) return;
   const root = document.documentElement;
   const request = root.requestFullscreen || root.webkitRequestFullscreen;
   if (request && !document.fullscreenElement && !document.webkitFullscreenElement) {
+    fsPending = true;
     try {
-      const res = request.call(root);
-      if (res && typeof res.catch === 'function') res.catch(() => {});
-    } catch { /* Fullscreen is unavailable in this browser context. */ }
+      const res = request.call(root, { navigationUI: 'hide' });
+      if (res && typeof res.catch === 'function') res.catch(() => { fsPending = false; });
+      else fsPending = false;
+    } catch {
+      fsPending = false;
+      try { request.call(root); } catch { /* Fullscreen blocked by browser policy. */ }
+    }
   }
   lockLandscape();
 }
@@ -426,8 +433,51 @@ function dismissIntro() {
 }
 introEl.addEventListener('pointerdown', (e) => { e.preventDefault(); dismissIntro(); });
 introEl.addEventListener('click', dismissIntro);
-window.addEventListener('fullscreenchange', updateRotateHint);
+// Chrome Android can decline the first fullscreen request; retry on the next user gesture.
+document.addEventListener('pointerdown', () => {
+  if (introDismissed && isMobileDevice()) enterFullscreen();
+}, { passive: true });
+window.addEventListener('keydown', () => {
+  if (introDismissed && isMobileDevice()) enterFullscreen();
+});
+for (const evt of ['fullscreenchange', 'webkitfullscreenchange']) {
+  window.addEventListener(evt, () => { fsPending = false; syncTouchMode(); updateRotateHint(); });
+}
 window.addEventListener('orientationchange', () => { syncTouchMode(); updateRotateHint(); });
+
+// Installable PWA: launching from the home screen hides Chrome's address bar and navbar.
+const installBtn = $('install-btn');
+const introInstallBtn = $('intro-install');
+let installPrompt = null;
+function triggerInstall() {
+  audio.unlock();
+  audio.click();
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  installPrompt.userChoice.finally(() => { installPrompt = null; hideInstallButtons(); });
+}
+function hideInstallButtons() {
+  installBtn.classList.add('hidden');
+  introInstallBtn.classList.add('hidden');
+}
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  installBtn.classList.remove('hidden');
+  introInstallBtn.classList.remove('hidden');
+});
+installBtn.addEventListener('click', triggerInstall);
+introInstallBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+introInstallBtn.addEventListener('click', (e) => { e.stopPropagation(); triggerInstall(); });
+window.addEventListener('appinstalled', hideInstallButtons);
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
+$('fullscreen-btn').addEventListener('click', () => {
+  audio.click();
+  enterFullscreen();
+});
+
 
 // Keyboard input
 const keys = new Set();
@@ -498,6 +548,7 @@ function syncTouchMode() {
   document.body.classList.toggle('touch-device', isMobileDevice());
 }
 syncTouchMode();
+updateRotateHint();
 
 const touchState = { left: false, right: false, gas: false, brake: false, drift: false };
 function syncTouchInput() {

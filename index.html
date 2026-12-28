@@ -1,9 +1,13 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Turbo Kart 3D</title>
+<meta name="theme-color" content="#0b1020">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icon-192.png">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1020'/%3E%3Cpath d='M10 40h44v8H10z' fill='%23ffb03b'/%3E%3Cpath d='M16 28h32l6 12H10z' fill='%23ff4b3e'/%3E%3Ccircle cx='20' cy='44' r='6' fill='%23111827'/%3E%3Ccircle cx='44' cy='44' r='6' fill='%23111827'/%3E%3C/svg%3E">
 <style>
   :root {
@@ -12,9 +16,9 @@
     --stroke: rgba(255, 255, 255, 0.18);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { width: 100%; height: 100%; overflow: hidden; background: #0b1020; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: #fff; user-select: none; -webkit-user-select: none; }
-  #game-canvas { display: block; width: 100%; height: 100%; touch-action: none; }
-  .overlay { position: fixed; inset: 0; pointer-events: none; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #0b1020; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: #fff; user-select: none; -webkit-user-select: none; }
+#game-canvas { display: block; width: 100%; height: 100vh; height: 100dvh; touch-action: none; }
+.overlay { position: fixed; inset: 0; pointer-events: none; }
   .hidden { display: none !important; }
   button { font: inherit; cursor: pointer; border: 0; color: #fff; -webkit-tap-highlight-color: transparent; }
 
@@ -23,7 +27,7 @@
   #intro .intro-logo { font-size: clamp(38px, 8vw, 92px); font-weight: 900; letter-spacing: -0.04em; text-transform: uppercase; line-height: 0.95; text-shadow: 0 8px 0 rgba(0,0,0,0.45), 0 0 50px rgba(255,176,59,0.45); }
   #intro .intro-logo span { color: var(--accent); }
   #intro .intro-prompt { margin-top: 8px; padding: 14px 30px; border-radius: 999px; border: 2px solid var(--accent); background: rgba(255,176,59,0.14); font-size: clamp(15px, 3vw, 24px); font-weight: 900; letter-spacing: 0.12em; text-transform: uppercase; box-shadow: 0 0 34px rgba(255,176,59,0.28); animation: prompt-pulse 1.4s ease-in-out infinite; }
-  #intro .intro-hint { font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: rgba(255,255,255,0.68); }
+  #intro #intro-install { margin-top: 4px; padding: 8px 16px; border-radius: 999px; background: rgba(255,255,255,0.14); border: 1px solid var(--stroke); font-size: 12px; font-weight: 800; letter-spacing: 0.04em; }
   @keyframes prompt-pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.05); opacity: 0.72; } }
   #rotate-hint { display: none; }
   @media (pointer: coarse) and (orientation: portrait) {
@@ -42,7 +46,8 @@
   .brand { font-size: clamp(26px, 4vw, 48px); font-weight: 900; letter-spacing: -0.03em; line-height: 0.95; text-transform: uppercase; text-shadow: 0 5px 0 rgba(0,0,0,0.45), 0 0 32px rgba(255,176,59,0.4); }
   .brand span { color: var(--accent); }
   .tagline { margin-top: 6px; font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(255,255,255,0.72); font-weight: 700; }
-  #mute-btn { width: 44px; height: 44px; border-radius: 12px; background: rgba(255,255,255,0.1); border: 1px solid var(--stroke); font-size: 20px; }
+  #mute-btn, #install-btn { width: 44px; height: 44px; border-radius: 12px; background: rgba(255,255,255,0.1); border: 1px solid var(--stroke); font-size: 20px; }
+  #install-btn { width: auto; padding: 0 14px; font-size: 12px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); }
   .menu-main { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(290px, 0.85fr); gap: 16px; max-width: 1280px; width: 100%; margin: 0 auto; flex: 1; min-height: 0; }
   .menu-panel { display: flex; flex-direction: column; padding: 14px; min-height: 0; overflow: hidden; }
   .tabs { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
@@ -143,32 +148,36 @@
   #t-pause { left: 50%; top: 10px; transform: translateX(-50%); width: 40px; height: 40px; font-size: 15px; }
   #t-pause.pressed, #t-pause:active { transform: translateX(-50%) scale(0.94); }
   @media (pointer: coarse) {
+    :root { --tb: clamp(46px, 14vh, 64px); --mm: clamp(60px, 22vh, 86px); }
     body.touch-device #touch.active { display: block; }
     .controls-hint { display: none; }
-    #hud-topleft { top: 10px; left: 10px; padding: 7px 11px; gap: 12px; }
-    #hud-topleft .stat-value { font-size: 18px; }
-    #minimap-wrap { top: 10px; right: 10px; padding: 6px; }
-    #minimap { width: 96px; height: 96px; }
-    #hud-speed { top: 76px; bottom: auto; left: 10px; padding: 6px 11px; }
-    #hud-speed strong { font-size: 24px; }
-    #drift-box { left: 50%; right: auto; bottom: 96px; transform: translateX(-50%); width: 150px; padding: 7px 10px; }
-    #item-slot { bottom: 14px; padding: 6px 12px; min-width: 132px; }
-    #item-icon { font-size: 20px; }
-    #item-key { display: none; }
-    #countdown { font-size: clamp(58px, 14vw, 110px); }
+    #hud { padding: 0; }
+    #hud-topleft { top: 8px; left: 8px; padding: 5px 10px; gap: 10px; }
+    #hud-topleft .stat-value { font-size: 17px; }
+    #minimap-wrap { top: 8px; right: 8px; padding: 5px; }
+    #minimap-wrap #minimap { width: var(--mm); height: var(--mm); }
+    #hud-speed { top: 8px; bottom: auto; left: auto; right: calc(8px + var(--mm) + 16px); padding: 5px 10px; }
+    #hud-speed #hud-speed-num { font-size: 21px; }
+    #item-slot { display: none; }
+    #drift-box { left: 50%; right: auto; bottom: 10px; transform: translateX(-50%); width: 150px; padding: 6px 10px; }
+    #countdown { top: 38%; font-size: clamp(44px, 12vh, 100px); }
+    #t-pause { left: 50%; right: auto; top: 8px; width: 36px; height: 36px; font-size: 14px; transform: translateX(-50%); }
+    #t-pause.pressed, #t-pause:active { transform: translateX(-50%) scale(0.94); }
+    .touch-btn { width: var(--tb); height: var(--tb); }
+    #t-left { left: 10px; bottom: 10px; }
+    #t-right { left: calc(10px + var(--tb) + 8px); bottom: 10px; }
+    #t-item { left: 10px; bottom: calc(10px + var(--tb) + 8px); font-size: 10px; }
+    #t-brake { right: calc(10px + var(--tb) + 8px); bottom: 10px; }
+    #t-gas { right: 10px; bottom: 10px; }
+    #t-drift { right: 10px; bottom: calc(10px + var(--tb) + 8px); font-size: 10px; }
   }
   @media (pointer: coarse) and (max-width: 560px) {
-    .touch-btn { width: 56px; height: 56px; font-size: 20px; }
-    #t-right { left: 76px; }
-    #t-brake { right: 76px; }
-    #t-item, #t-drift { bottom: 78px; font-size: 10px; }
-    #drift-box { bottom: 84px; width: 124px; }
-    #item-slot { bottom: 146px; min-width: 116px; }
-    #minimap { width: 76px; height: 76px; }
-    #hud-speed { top: 68px; }
-    #t-pause { left: 10px; right: auto; top: 138px; transform: none; }
+    :root { --tb: clamp(42px, 12vh, 54px); }
+    #hud-speed { right: calc(8px + var(--mm) + 14px); }
+    #drift-box { width: 118px; }
+    #t-pause { left: 10px; right: auto; top: 52px; transform: none; }
     #t-pause.pressed, #t-pause:active { transform: scale(0.94); }
-}
+  }
   @media (max-width: 980px) {
     .menu-main { grid-template-columns: 1fr; gap: 10px; }
     #preview-stage { order: -1; min-height: 180px; }
@@ -205,6 +214,7 @@
   <div class="intro-logo">TURBO <span>KART</span> 3D</div>
   <div class="intro-prompt">Press any key / Touch to start</div>
   <div class="intro-hint">Fullscreen · Landscape on mobile</div>
+  <button id="intro-install" class="hidden" type="button">📲 Install app · no browser bars</button>
 </div>
 <div id="rotate-hint" class="hidden"><div class="rotate-icon">📱</div><div>Rotate your phone to landscape</div></div>
 
@@ -216,6 +226,7 @@
     </div>
     <div class="head-right">
       <div id="garage-summary"></div>
+      <button id="install-btn" class="hidden" type="button" aria-label="Install app">📲 Install</button>
       <button id="mute-btn" type="button" aria-label="Toggle sound">🔊</button>
     </div>
   </div>
@@ -278,6 +289,7 @@
     <div class="modal-actions">
       <button id="resume-btn" class="btn primary" type="button">Resume</button>
       <button id="pause-restart-btn" class="btn" type="button">Restart</button>
+      <button id="fullscreen-btn" class="btn" type="button">Fullscreen</button>
       <button id="pause-menu-btn" class="btn" type="button">Track Select</button>
     </div>
   </div>
