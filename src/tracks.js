@@ -40,49 +40,59 @@ export const TRACKS = [
   {
     id: 'neon-night',
     name: 'Neon Night City',
-    subtitle: 'Glowing downtown · tight corners',
+    subtitle: 'Glowing downtown · long boulevards & chicanes',
     difficulty: 'Medium',
     accent: '#38e8ff',
     cardGradient: 'linear-gradient(135deg,#170b3a 0%,#4b1d7a 55%,#00d4ff 100%)',
-    width: 15.5,
+    width: 16,
     laps: 3,
     theme: 'neon',
-    sky: { zenith: 0x090b28, horizon: 0x2b1752, ground: 0x120d2a, sunColor: 0x8b5cf6, cloudCoverage: 0.12, sunGlow: 90 },
-    fog: { color: 0x1b1238, near: 130, far: 420 },
-    sun: { color: 0x9bb8ff, intensity: 1.5, position: { x: -60, y: 100, z: 40 } },
-    fill: { skyColor: 0x6d4aff, groundColor: 0x0c0a1d, intensity: 0.55 },
-    groundColor: 0x191630,
-    roadColor: 0x202433,
-    curbA: 0xff2ea6,
-    curbB: 0x22e6ff,
-    edgeGlow: 0x22e6ff,
-    boostColor: 0x22e6ff,
+    sky: { zenith: 0x101440, horizon: 0x432775, ground: 0x241a44, sunColor: 0xb68cff, cloudCoverage: 0.12, sunGlow: 70 },
+    fog: { color: 0x2b1d55, near: 190, far: 900 },
+    sun: { color: 0xc4dcff, intensity: 2.6, position: { x: -60, y: 140, z: 40 } },
+    fill: { skyColor: 0x8ea8ff, groundColor: 0x2c2050, intensity: 1.15 },
+    groundColor: 0x272244,
+    roadColor: 0x4a5478,
+    curbA: 0xff4fb8,
+    curbB: 0x36f0ff,
+    edgeGlow: 0x36f0ff,
+    boostColor: 0x36f0ff,
     sea: false,
     bgm: { tempo: 148, root: 220.0, mode: 'minor' },
     points: [
-      [0, 0, 0], [0, 0, -110], [25, 0, -155], [95, 0, -160],
-      [135, 2, -120], [135, 2, -50], [95, 2, -20], [80, 0, 40],
-      [125, 0, 90], [95, 0, 150], [20, 0, 155], [-30, 0, 120],
-      [-30, 0, 55], [-10, 0, 45], [0, 0, 30], [0, 0, 14],
+      [0, 0, 0], [0, 0, -95], [0, 0, -190],
+      [20, 0, -245], [80, 0, -270], [150, 0, -265],
+      [210, 0, -230], [235, 1, -175], [235, 2, -110],
+      [215, 2, -75], [175, 3, -80], [145, 2, -40], [165, 1, -5],
+      [225, 0, 10], [240, 0, 60],
+      [225, 0, 120], [180, 0, 165], [110, 0, 175],
+      [60, 0, 140], [30, 0, 95], [-20, 0, 85],
+      [-75, 0, 115], [-135, 0, 110], [-165, 0, 60],
+      [-150, 0, 0], [-110, 1, -30], [-70, 1, -20],
+      [-55, 0, 25], [-25, 0, 55], [0, 0, 40], [0, 0, 16],
     ],
     boostPads: [
-      { t: 0.06, lane: 3 }, { t: 0.36, lane: 0 }, { t: 0.63, lane: -3 }, { t: 0.88, lane: 2 },
+      { t: 0.05, lane: -3 }, { t: 0.22, lane: 3 }, { t: 0.38, lane: 0 },
+      { t: 0.55, lane: -3 }, { t: 0.72, lane: 3 }, { t: 0.90, lane: 0 },
     ],
-    itemRows: [{ t: 0.18, count: 3 }, { t: 0.50, count: 3 }, { t: 0.78, count: 3 }],
+    itemRows: [
+      { t: 0.14, count: 3 }, { t: 0.32, count: 3 }, { t: 0.49, count: 3 },
+      { t: 0.66, count: 3 }, { t: 0.84, count: 3 },
+    ],
     iceZones: [],
   },
   {
     id: 'frost-peak',
     name: 'Frost Peak Pass',
-    subtitle: 'Mountain switchbacks · icy patches',
+    subtitle: 'Mountain switchbacks · long glacial ice runs',
     difficulty: 'Hard',
     accent: '#9be7ff',
     cardGradient: 'linear-gradient(135deg,#2b5f9e 0%,#7cc7e8 55%,#f2fbff 100%)',
-    width: 16,
+    width: 16.5,
     laps: 3,
     theme: 'frost',
     sky: { zenith: 0x3b78b8, horizon: 0xd9efff, ground: 0xcfe8f5, sunColor: 0xffffff, cloudCoverage: 0.55 },
-    fog: { color: 0xd9efff, near: 160, far: 480 },
+    fog: { color: 0xd9efff, near: 180, far: 980 },
     sun: { color: 0xeef6ff, intensity: 2.2, position: { x: 80, y: 120, z: 50 } },
     fill: { skyColor: 0xc4e6ff, groundColor: 0x8aa7c2, intensity: 0.8 },
     groundColor: 0xe8f4fb,
@@ -94,16 +104,25 @@ export const TRACKS = [
     sea: false,
     bgm: { tempo: 132, root: 293.66, mode: 'major' },
     points: [
-      [0, 0, 0], [0, 1, -45], [0, 4, -80], [45, 9, -130], [115, 12, -125],
-      [155, 14, -75], [120, 16, -25], [60, 14, -10], [40, 12, 40],
-      [100, 10, 75], [125, 6, 130], [70, 3, 165], [0, 1, 145],
-      [-45, 0, 100], [-40, 0, 40], [-15, 0, 48], [0, 0, 32], [0, 0, 15],
+      [0, 0, 0], [0, 1, -70], [0, 3, -140], [10, 5, -205],
+      [45, 8, -260], [115, 11, -280], [190, 13, -260],
+      [225, 15, -210], [195, 17, -165], [140, 19, -175],
+      [115, 21, -125], [165, 23, -95], [225, 25, -110],
+      [265, 27, -60], [230, 29, -5], [170, 30, 10],
+      [125, 28, 45], [150, 25, 100], [220, 23, 130], [255, 20, 185],
+      [200, 17, 225], [130, 15, 215], [60, 12, 185], [20, 9, 135],
+      [-35, 7, 115], [-90, 5, 140], [-140, 4, 105], [-145, 2, 45],
+      [-110, 1, 10], [-65, 0, 25], [-30, 0, 55], [0, 0, 38], [0, 0, 18],
     ],
     boostPads: [
-      { t: 0.12, lane: -2 }, { t: 0.44, lane: 0 }, { t: 0.68, lane: 3 }, { t: 0.90, lane: -2 },
+      { t: 0.07, lane: -2 }, { t: 0.24, lane: 0 }, { t: 0.41, lane: 3 },
+      { t: 0.57, lane: -2 }, { t: 0.74, lane: 0 }, { t: 0.89, lane: 2 },
     ],
-    itemRows: [{ t: 0.24, count: 3 }, { t: 0.55, count: 3 }, { t: 0.80, count: 3 }],
-    iceZones: [[0.18, 0.27], [0.49, 0.58], [0.74, 0.82]],
+    itemRows: [
+      { t: 0.13, count: 3 }, { t: 0.31, count: 3 }, { t: 0.50, count: 3 },
+      { t: 0.69, count: 3 }, { t: 0.86, count: 3 },
+    ],
+    iceZones: [[0.14, 0.23], [0.37, 0.47], [0.60, 0.70], [0.81, 0.90]],
   },
 ];
 
@@ -113,9 +132,10 @@ export function getTrackById(id) {
 
 export function buildTrack(def) {
   const control = def.points.map(([x, y, z]) => new THREE.Vector3(x, y, z));
-  const curve = new THREE.CatmullRomCurve3(control, true, 'catmullrom', 0.5);
+  // Centripetal parameterization avoids cusps and wall kinks on tight switchbacks.
+  const curve = new THREE.CatmullRomCurve3(control, true, 'centripetal');
   const approx = curve.getLength();
-  const count = Math.max(240, Math.round(approx / 1.8));
+  const count = Math.max(320, Math.round(approx / 1.4));
   const raw = curve.getSpacedPoints(count);
   const points = raw.slice(0, count);
 

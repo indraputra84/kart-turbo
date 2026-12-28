@@ -27,7 +27,13 @@ export class AudioEngine {
       this.ctx = new Ctx();
       this.master = this.ctx.createGain();
       this.master.gain.value = this.muted ? 0 : 0.64;
-      this.master.connect(this.ctx.destination);
+      const comp = this.ctx.createDynamicsCompressor();
+      comp.threshold.value = -14;
+      comp.knee.value = 14;
+      comp.ratio.value = 6;
+      comp.attack.value = 0.003;
+      comp.release.value = 0.16;
+      this.master.connect(comp).connect(this.ctx.destination);
 
       this.music = this.ctx.createGain();
       this.music.gain.value = 0.34;
@@ -134,9 +140,79 @@ export class AudioEngine {
     this.tone(1046.5, 0.45, { type: 'triangle', gain: 0.2, delay: 0.1 });
   }
 
-  boost() {
-    this.tone(220, 0.45, { type: 'sawtooth', gain: 0.16, slideTo: 880 });
-    this.noise(0.35, { gain: 0.14, filter: 1800 });
+  boost(strength = 1) {
+    if (!this.ctx || this.muted) return;
+    const t = this.ctx.currentTime;
+    const s = Math.max(0.8, Math.min(1.4, strength));
+    // Sub-bass ignition punch
+    this.tone(110 * s, 0.42, { type: 'sine', gain: 0.32, slideTo: 42 });
+    // Detuned twin turbo rotors climbing in pitch
+    for (const detune of [1, 1.025]) {
+      const osc = this.ctx.createOscillator();
+      const filter = this.ctx.createBiquadFilter();
+      const env = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(150 * detune, t);
+      osc.frequency.exponentialRampToValueAtTime(1050 * s * detune, t + 0.44);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(380, t);
+      filter.frequency.exponentialRampToValueAtTime(5200, t + 0.4);
+      filter.Q.value = 3.5;
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime(0.13, t + 0.045);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+      osc.connect(filter).connect(env).connect(this.sfx);
+      osc.start(t);
+      osc.stop(t + 0.52);
+    }
+    // High turbine whistle
+    this.tone(680, 0.34, { type: 'triangle', gain: 0.1, slideTo: 2200 * s, delay: 0.05 });
+    // Layered whoosh: low rush + airy hiss
+    this.noise(0.48, { gain: 0.22 * s, filter: 900, delay: 0.01 });
+    this.noise(0.42, { gain: 0.16 * s, filter: 3600, delay: 0.06 });
+    // Sparkling arcade flourish
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+      this.tone(f * (s > 1.15 ? 1.25 : 1), 0.15, {
+        type: 'triangle', gain: 0.09, delay: 0.08 + i * 0.055,
+      });
+    });
+  }
+
+  machineGunShot() {
+    this.tone(210, 0.06, { type: 'square', gain: 0.14, slideTo: 75 });
+    this.noise(0.055, { gain: 0.13, filter: 2400 });
+  }
+
+  shieldUp() {
+    this.tone(330, 0.32, { type: 'sine', gain: 0.16, slideTo: 880 });
+    this.tone(495, 0.36, { type: 'triangle', gain: 0.11, slideTo: 1320, delay: 0.04 });
+  }
+
+  shieldBlock() {
+    this.tone(880, 0.18, { type: 'sine', gain: 0.18, slideTo: 420 });
+    this.noise(0.12, { gain: 0.12, filter: 4200 });
+  }
+
+  fireRing() {
+    this.tone(160, 0.5, { type: 'sawtooth', gain: 0.18, slideTo: 420 });
+    this.noise(0.55, { gain: 0.22, filter: 1200 });
+  }
+
+  lockOn() {
+    this.tone(1200, 0.07, { type: 'square', gain: 0.12 });
+    this.tone(1600, 0.1, { type: 'square', gain: 0.12, delay: 0.09 });
+  }
+
+  rocketLaunch() {
+    this.tone(280, 0.4, { type: 'sawtooth', gain: 0.18, slideTo: 90 });
+    this.noise(0.45, { gain: 0.24, filter: 1500 });
+  }
+
+  explosion() {
+    this.tone(120, 0.6, { type: 'sine', gain: 0.34, slideTo: 30 });
+    this.tone(90, 0.5, { type: 'sawtooth', gain: 0.18, slideTo: 40 });
+    this.noise(0.65, { gain: 0.34, filter: 420 });
+    this.noise(0.3, { gain: 0.16, filter: 2600 });
   }
 
   pickup() {

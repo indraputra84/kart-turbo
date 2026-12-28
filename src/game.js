@@ -1,11 +1,12 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { TRACKS, buildTrack, advanceLap, shortestAngleDelta } from './tracks.js';
-import { buildWorld, groundPlaneYaw, gantryPillarPositions, computeScenery } from './world.js';
+import { buildWorld, groundPlaneYaw, gantryPillarPositions, computeScenery, tntTexture } from './world.js';
 import { createKart } from './kart.js';
+import { KARTS, DRIVERS, getKart, getDriver, applyKartMods } from './garage.js';
 import { AudioEngine } from './audio.js';
 
-export const KART_HALF_WIDTH = 1.15;
-export const BARRIER_OFFSET = 1.25;
+export const KART_HALF_WIDTH = 1.3;
+export const BARRIER_OFFSET = 1.4;
 export const BARRIER_LIMIT = 0.1;
 
 export const DEFAULT_TUNING = {
@@ -33,19 +34,28 @@ export const TUNING_SCHEMA = {
     Turbo: { maxSpeed: 56, acceleration: 44, steering: 2.4, grip: 6.4, driftChargeRate: 1.3, aiSkill: 1.02 },
   },
 };
+const colorForProjectile = (type) => ({
+  shell: 0x3ddc84, banana: 0xffe066, bullet: 0xffd84a, fireRing: 0xff6b1a,
+  rocket: 0xff4b6e, tnt: 0xff7a1a,
+}[type] || 0xffffff);
 
-const ITEMS = ['boost', 'shell', 'star', 'banana'];
+const ITEMS = ['boost', 'shell', 'star', 'banana', 'machineGun', 'shield', 'fireRing', 'rocket', 'tnt'];
 const ITEM_META = {
   boost: { label: 'MUSHROOM', icon: '🍄', color: '#ff6b3d' },
   shell: { label: 'GREEN SHELL', icon: '🐢', color: '#3ddc84' },
   star: { label: 'STAR', icon: '⭐', color: '#ffd84a' },
   banana: { label: 'BANANA', icon: '🍌', color: '#ffe066' },
+  machineGun: { label: 'MACHINE GUN', icon: '🔫', color: '#ff944d' },
+  shield: { label: 'SHIELD', icon: '🛡️', color: '#4dd2ff' },
+  fireRing: { label: 'FIRE RING', icon: '🔥', color: '#ff5733' },
+  rocket: { label: 'HOMING ROCKET', icon: '🚀', color: '#ff4b6e' },
+  tnt: { label: 'TNT', icon: '🧨', color: '#ff3b3b' },
 };
 const RACERS = [
-  { id: 'player-1', name: 'You', color: 0xff463b, trim: 0xffd166, helmetColor: 0xffffff, number: 1, isPlayer: true },
-  { id: 'ai-1', name: 'Nova', color: 0x3b82f6, trim: 0x93c5fd, helmetColor: 0xe0f2fe, number: 2, isPlayer: false, lane: -3.2, phase: 0.4, skill: 0.98 },
-  { id: 'ai-2', name: 'Vex', color: 0xa855f7, trim: 0xf0abfc, helmetColor: 0xfae8ff, number: 3, isPlayer: false, lane: 3.0, phase: 2.1, skill: 0.93 },
-  { id: 'ai-3', name: 'Moss', color: 0x22c55e, trim: 0xbef264, helmetColor: 0xf7fee7, number: 4, isPlayer: false, lane: -0.4, phase: 4.0, skill: 0.89 },
+  { id: 'player-1', isPlayer: true, number: 1 },
+  { id: 'ai-1', name: 'Ember', kartId: 'comet', driverId: 'fox', isPlayer: false, lane: -3.2, phase: 0.4, skill: 0.98 },
+  { id: 'ai-2', name: 'Bao', kartId: 'hopper', driverId: 'panda', isPlayer: false, lane: 3.0, phase: 2.1, skill: 0.93 },
+  { id: 'ai-3', name: 'Pip', kartId: 'zip', driverId: 'bunny', isPlayer: false, lane: -0.4, phase: 4.0, skill: 0.89 },
 ];
 
 export function computeDriftBoost(charge) {
@@ -56,17 +66,24 @@ export function computeDriftBoost(charge) {
 
 /** Pure item effect application shared by gameplay and self-tests. */
 export function applyItemToRacer(racer, item) {
-  const out = { boostTimer: racer.boostTimer, starTimer: racer.starTimer, spawn: null };
+  const out = {
+    boostTimer: racer.boostTimer, starTimer: racer.starTimer,
+    machineGunTimer: racer.machineGunTimer || 0,
+    shieldTimer: racer.shieldTimer || 0,
+    spawn: null,
+  };
   if (item === 'boost') {
     out.boostTimer = Math.max(out.boostTimer, 1.7);
     out.boostStrength = 1.35;
   } else if (item === 'star') {
     out.starTimer = 5.2;
     out.boostStrength = 1.2;
-  } else if (item === 'shell') {
-    out.spawn = 'shell';
-  } else if (item === 'banana') {
-    out.spawn = 'banana';
+  } else if (item === 'machineGun') {
+    out.machineGunTimer = 2.4;
+  } else if (item === 'shield') {
+    out.shieldTimer = 7.0;
+  } else if (item === 'shell' || item === 'banana' || item === 'fireRing' || item === 'rocket' || item === 'tnt') {
+    out.spawn = item;
   }
   return out;
 }
@@ -100,9 +117,10 @@ export class KartGame {
     this.ui = ui;
     this.audio = audio || new AudioEngine();
     this.tuning = { ...DEFAULT_TUNING };
+    this.tuningVersion = 0;
     this.phase = 'menu';
-    this.selectedTrackId = TRACKS[0].id;
-    this.track = null;
+    this.selectedKartId = KARTS[0].id;
+    this.selectedDriverId = DRIVERS[0].id;
     this.world = null;
     this.racers = [];
     this.projectiles = [];
@@ -148,6 +166,24 @@ export class KartGame {
     this.shellMat = new THREE.MeshStandardMaterial({ color: 0x2dd472, emissive: 0x0e6b35, emissiveIntensity: 0.6, roughness: 0.4 });
     this.bananaGeo = new THREE.ConeGeometry(0.38, 1.0, 7);
     this.bananaMat = new THREE.MeshStandardMaterial({ color: 0xffdf4a, emissive: 0x7a5b00, emissiveIntensity: 0.35, roughness: 0.5 });
+    this.bulletGeo = new THREE.CylinderGeometry(0.09, 0.09, 0.95, 6);
+    this.bulletGeo.rotateX(Math.PI / 2);
+    this.bulletMat = new THREE.MeshBasicMaterial({ color: 0xffe066 });
+    this.fireRingGeo = new THREE.TorusGeometry(2.7, 0.4, 8, 22);
+    this.fireRingMat = new THREE.MeshBasicMaterial({
+      color: 0xff6b1a, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    this.rocketGeo = new THREE.ConeGeometry(0.38, 1.7, 8);
+    this.rocketGeo.rotateX(Math.PI / 2);
+    this.rocketMat = new THREE.MeshStandardMaterial({ color: 0xff4b6e, emissive: 0xff2e55, emissiveIntensity: 1.2, roughness: 0.3 });
+    this.tntGeo = new THREE.BoxGeometry(1.35, 1.35, 1.35);
+    this.tntMat = new THREE.MeshStandardMaterial({ map: tntTexture(), roughness: 0.65 });
+    this.lockGeo = new THREE.TorusGeometry(1.9, 0.09, 6, 20);
+    this.lockGeo.rotateX(Math.PI / 2);
+    this.lockMat = new THREE.MeshBasicMaterial({ color: 0xff3b3b, transparent: true, opacity: 0.9, depthWrite: false });
+    this.lockMarker = new THREE.Mesh(this.lockGeo, this.lockMat);
+    this.lockMarker.visible = false;
+    this.scene.add(this.lockMarker);
 
     this.loadTrack(this.selectedTrackId);
   }
@@ -166,20 +202,73 @@ export class KartGame {
       this.bestLaps = {};
     }
   }
-
   async saveBestLap(trackId, lap) {
     const prev = this.bestLaps[trackId];
     if (prev && prev <= lap) return;
     this.bestLaps[trackId] = lap;
-    this.ui.renderTrackCards?.(this.bestLaps);
+    this.ui.renderTrackCards?.(this.bestLaps, this.selectedTrackId);
     if (this.storage) {
       try { await this.storage.setJson('turbo-kart-best-laps', this.bestLaps); } catch { /* storage optional */ }
     }
   }
 
+  async loadGarage() {
+    if (!this.storage) return;
+    try {
+      const saved = await this.storage.getJson('turbo-kart-garage');
+      if (saved && typeof saved === 'object') this.setGarage(saved.kartId, saved.driverId);
+    } catch {
+      this.selectedKartId = KARTS[0].id;
+      this.selectedDriverId = DRIVERS[0].id;
+    }
+  }
+
+  saveGarage() {
+    if (!this.storage) return;
+    try {
+      this.storage.setJson('turbo-kart-garage', {
+        kartId: this.selectedKartId, driverId: this.selectedDriverId,
+      });
+    } catch { /* storage optional */ }
+  }
+
+  setGarage(kartId = this.selectedKartId, driverId = this.selectedDriverId, persist = false) {
+    const kart = getKart(kartId);
+    const driver = getDriver(driverId);
+    this.selectedKartId = kart.id;
+    this.selectedDriverId = driver.id;
+    const player = this.racers[0];
+    if (player) {
+      this.scene.remove(player.kart.root);
+      player.kart = createKart({ kart, driver, number: 1 });
+      player.name = driver.name;
+      player.kartSpec = kart;
+      player.driverSpec = driver;
+      this.scene.add(player.kart.root);
+      player.kart.update(0, player, 0);
+      this.refreshTuning();
+      this.camReady = false;
+    }
+    this.ui.setGarageSelection?.(kart.id, driver.id);
+    if (persist) this.saveGarage();
+  }
+
+  selectKart(kartId) { this.setGarage(kartId, this.selectedDriverId, true); }
+  selectDriver(driverId) { this.setGarage(this.selectedKartId, driverId, true); }
+
+  refreshTuning() { this.tuningVersion += 1; }
+
+  tuningFor(r) {
+    if (r.tuningVersion !== this.tuningVersion) {
+      r.tuning = applyKartMods(this.tuning, r.kartSpec);
+      r.tuningVersion = this.tuningVersion;
+    }
+    return r.tuning;
+  }
+
   clearScene() {
     for (let i = this.scene.children.length - 1; i >= 0; i -= 1) {
-      if (this.scene.children[i] !== this.particleMesh) this.scene.remove(this.scene.children[i]);
+      if (this.scene.children[i] !== this.particleMesh && this.scene.children[i] !== this.lockMarker) this.scene.remove(this.scene.children[i]);
     }
     this.projectiles = [];
     this.particles.length = 0;
@@ -195,16 +284,20 @@ export class KartGame {
     this.audio.setTheme(def.bgm);
 
     this.racers = RACERS.map((cfg, idx) => {
-      const kart = createKart(cfg);
+      const kartSpec = cfg.isPlayer ? getKart(this.selectedKartId) : getKart(cfg.kartId);
+      const driverSpec = cfg.isPlayer ? getDriver(this.selectedDriverId) : getDriver(cfg.driverId);
+      const kart = createKart({ kart: kartSpec, driver: driverSpec, number: cfg.number });
       this.scene.add(kart.root);
       return {
         ...cfg,
-        kart,
+        name: cfg.isPlayer ? driverSpec.name : cfg.name,
+        kart, kartSpec, driverSpec,
+        tuning: null, tuningVersion: -1,
         x: 0, y: 0, z: 0, yaw: 0,
         speed: 0, lateralVel: 0, steer: 0, braking: false,
         drifting: false, driftDir: 0, driftCharge: 0,
         boostTimer: 0, boostStrength: 1.2, starTimer: 0,
-        item: null, itemCooldown: 0, aiItemTimer: 3 + idx,
+        machineGunTimer: 0, machineGunCooldown: 0, shieldTimer: 0,
         spinTimer: 0, spinAngle: 0, bumpCooldown: 0,
         lap: 0, s: 0, checkpoint: false, lapCompleted: true,
         totalProgress: 0, lapStartTime: 0, bestLap: Infinity,
@@ -216,6 +309,7 @@ export class KartGame {
     this.camReady = false;
     this.ui.renderTrackCards?.(this.bestLaps, this.selectedTrackId);
     this.ui.setTrackInfo?.(def, this.track, this.bestLaps);
+    this.ui.setGarageSelection?.(this.selectedKartId, this.selectedDriverId);
   }
 
   placeAtGrid() {
@@ -239,6 +333,9 @@ export class KartGame {
       r.driftTier = 0;
       r.boostTimer = 0;
       r.starTimer = 0;
+      r.machineGunTimer = 0;
+      r.machineGunCooldown = 0;
+      r.shieldTimer = 0;
       r.item = null;
       r.itemCooldown = 0;
       r.aiItemTimer = 3 + i;
@@ -330,7 +427,7 @@ export class KartGame {
   }
 
   clearProjectiles() {
-    for (const p of this.projectiles) this.scene.remove(p.mesh);
+    if (this.lockMarker) this.lockMarker.visible = false;
     this.projectiles = [];
     this.clearParticles();
   }
@@ -348,6 +445,9 @@ export class KartGame {
       case 'menu':
       case 'trackSelect': this.showMenu(); return true;
       case 'selectTrack': this.loadTrack(payload?.trackId || payload); return true;
+      case 'selectKart': this.selectKart(payload?.kartId || payload); return true;
+      case 'selectDriver': this.selectDriver(payload?.driverId || payload); return true;
+      case 'setGarage': this.setGarage(payload?.kartId, payload?.driverId, true); return true;
       case 'pause': this.pause(); return true;
       case 'resume': this.resume(); return true;
       case 'togglePause': this.togglePause(); return true;
@@ -397,7 +497,7 @@ export class KartGame {
       this.updateProjectiles(dt);
       this.checkItemBoxes();
       this.updateCamera(dt, true);
-      this.audio.setEngine(Math.abs(this.racers[0].speed) / this.tuning.maxSpeed, this.racers[0].boostTimer > 0, true);
+      this.audio.setEngine(Math.abs(this.racers[0].speed) / this.tuningFor(this.racers[0]).maxSpeed, this.racers[0].boostTimer > 0, true);
     } else {
       // Menu / paused / finished: gentle idle camera
       if (this.phase === 'finished') {
@@ -423,6 +523,7 @@ export class KartGame {
     const track = this.track;
     const def = track.def;
     const input = playerInput || this.computeAiInput(r);
+    const t = this.tuningFor(r);
 
     if (r.spinTimer > 0) {
       r.spinTimer -= dt;
@@ -446,6 +547,15 @@ export class KartGame {
     if (r.starTimer > 0) r.starTimer = Math.max(0, r.starTimer - dt);
     if (r.itemCooldown > 0) r.itemCooldown = Math.max(0, r.itemCooldown - dt);
     if (r.bumpCooldown > 0) r.bumpCooldown = Math.max(0, r.bumpCooldown - dt);
+    if (r.machineGunTimer > 0) r.machineGunTimer = Math.max(0, r.machineGunTimer - dt);
+    if (r.shieldTimer > 0) r.shieldTimer = Math.max(0, r.shieldTimer - dt);
+    if (r.machineGunTimer > 0) {
+      r.machineGunCooldown -= dt;
+      if (r.machineGunCooldown <= 0) {
+        r.machineGunCooldown = 0.11;
+        this.spawnBullet(r);
+      }
+    }
 
     // Drift state
     if (!spun && input.drift && Math.abs(steer) > 0.2 && r.speed > 14 && !offroad) {
@@ -454,7 +564,7 @@ export class KartGame {
         r.driftDir = Math.sign(steer);
         r.driftCharge = 0;
       }
-      r.driftCharge += dt * this.tuning.driftChargeRate * (0.75 + Math.abs(steer) * 0.35);
+      r.driftCharge += dt * t.driftChargeRate * (0.75 + Math.abs(steer) * 0.35);
       if (r.isPlayer && r.driftCharge >= 1.6 && r.driftTier !== 2) {
         r.driftTier = 2;
         this.audio.tone(760, 0.1, { type: 'sine', gain: 0.1 });
@@ -468,10 +578,10 @@ export class KartGame {
       if (reward.tier > 0 && !spun) {
         r.boostTimer = Math.max(r.boostTimer, reward.duration);
         r.boostStrength = reward.strength;
-        r.speed = Math.max(r.speed, this.tuning.maxSpeed * 0.95);
+        r.speed = Math.max(r.speed, t.maxSpeed * 0.95);
         if (r.isPlayer) {
           this.toast(reward.label);
-          this.audio.boost();
+          this.audio.boost(reward.tier === 2 ? 1.28 : 1);
           this.shake = Math.max(this.shake, 0.22);
         }
       }
@@ -481,8 +591,8 @@ export class KartGame {
     }
 
     // Steering & yaw (increasing yaw turns toward screen-left)
-    const speedRatio = Math.min(1, Math.abs(r.speed) / this.tuning.maxSpeed);
-    const turnRate = this.tuning.steering * (0.36 + 0.64 * speedRatio)
+    const speedRatio = Math.min(1, Math.abs(r.speed) / t.maxSpeed);
+    const turnRate = t.steering * (0.36 + 0.64 * speedRatio)
       * (r.drifting ? 1.26 : 1) * (ice ? 0.72 : 1);
     let dyaw = -steer * turnRate * dt * (r.speed >= -0.5 ? 1 : -1);
     if (r.drifting) dyaw -= r.driftDir * 0.32 * dt;
@@ -492,28 +602,28 @@ export class KartGame {
     r.lateralVel += r.speed * dyaw * (ice ? 1.35 : 1);
     r.lateralVel = THREE.MathUtils.clamp(r.lateralVel, -28, 28);
 
-    const grip = spun ? 1.5 : ice ? 0.85 : r.drifting ? this.tuning.driftGrip : this.tuning.grip;
+    const grip = spun ? 1.5 : ice ? 0.85 : r.drifting ? t.driftGrip : t.grip;
     r.lateralVel *= Math.exp(-grip * dt);
 
     // Longitudinal speed
     const boosting = r.boostTimer > 0;
-    const maxSpeed = this.tuning.maxSpeed
+    const maxSpeed = t.maxSpeed
       * (boosting ? r.boostStrength : 1)
       * (star ? 1.18 : 1)
       * (offroad && !star ? 0.82 : 1);
     if (spun) {
       r.speed *= Math.exp(-2.4 * dt);
     } else if (input.throttle) {
-      r.speed += this.tuning.acceleration * (boosting ? 1.8 : 1) * dt;
+      r.speed += t.acceleration * (boosting ? 1.8 : 1) * dt;
     } else if (input.brake) {
-      r.speed -= this.tuning.brake * dt;
+      r.speed -= t.brake * dt;
     } else {
-      const coast = this.tuning.coast * dt;
+      const coast = t.coast * dt;
       if (Math.abs(r.speed) <= coast) r.speed = 0;
       else r.speed -= Math.sign(r.speed) * coast;
     }
     if (offroad && !star && !boosting) r.speed *= Math.exp(-0.55 * dt);
-    if (boosting) r.speed = Math.max(r.speed, this.tuning.maxSpeed * 0.9);
+    if (boosting) r.speed = Math.max(r.speed, t.maxSpeed * 0.9);
     r.speed = THREE.MathUtils.clamp(r.speed, -12, maxSpeed);
 
     // Integrate motion
@@ -543,7 +653,7 @@ export class KartGame {
         if (r.boostTimer < 0.75) {
           r.boostTimer = Math.max(r.boostTimer, 1.05);
           r.boostStrength = 1.34;
-          r.speed = Math.max(r.speed, this.tuning.maxSpeed * 1.15);
+          r.speed = Math.max(r.speed, t.maxSpeed * 1.15);
           if (r.isPlayer) {
             this.audio.boost();
             this.toast('BOOST PAD!', 0.8);
@@ -607,7 +717,7 @@ export class KartGame {
     const gap = player.totalProgress - r.totalProgress;
     // Mild rubber-banding keeps the pack competitive.
     const rubber = THREE.MathUtils.clamp(1 + gap / 420, 0.91, 1.09);
-    const targetSpeed = this.tuning.maxSpeed * this.tuning.aiSkill * r.skill * rubber
+    const targetSpeed = this.tuningFor(r).maxSpeed * this.tuning.aiSkill * r.skill * rubber
       * (1 - Math.min(0.36, curvature * 0.55));
 
     return {
@@ -699,17 +809,70 @@ export class KartGame {
     this.input.useItem = false;
   }
 
+  spawnBullet(r) {
+    const x = r.x + Math.sin(r.yaw) * 2.9;
+    const y = r.y + 0.9;
+    const z = r.z + Math.cos(r.yaw) * 2.9;
+    const near = this.track.nearest(this._pos.set(r.x, r.y, r.z), r.hint, this._near);
+    const half = this.track.width / 2;
+    const mesh = new THREE.Mesh(this.bulletGeo, this.bulletMat);
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = r.yaw;
+    this.scene.add(mesh);
+    this.projectiles.push({
+      type: 'bullet', owner: r, mesh, x, y, z,
+      s: near.s, lane: THREE.MathUtils.clamp(near.lateral, -half + 1.2, half - 1.2),
+      speed: 145, life: 0.9,
+    });
+    this.spawnBurst(x, y, z, 0xffd84a, 3, 4);
+    if (r.isPlayer) this.audio.machineGunShot();
+  }
+
+  findRocketTarget(owner) {
+    const L = this.track.length;
+    let best = null;
+    let bestGap = Infinity;
+    for (const r of this.racers) {
+      if (r === owner || r.finished) continue;
+      const gap = ((r.s - owner.s + L) % L);
+      if (gap > 3 && gap < 220 && gap < bestGap) {
+        bestGap = gap;
+        best = r;
+      }
+    }
+    return best;
+  }
+
+  explodeTnt(x, y, z) {
+    this.spawnBurst(x, y + 0.8, z, 0xff7a1a, 34, 17);
+    this.spawnBurst(x, y + 1.2, z, 0xffe066, 18, 12);
+    this.audio.explosion();
+    const player = this.racers[0];
+    if (Math.hypot(player.x - x, player.z - z) < 18) {
+      this.shake = Math.max(this.shake, 0.6);
+    }
+    for (const r of this.racers) {
+      if (Math.hypot(r.x - x, r.z - z) < 7.5 && Math.abs(r.y - y) < 4.5) {
+        this.applyHit(r);
+      }
+    }
+  }
+
   useItem(r) {
     const item = r.item;
     r.item = null;
     r.itemCooldown = 0.5;
     this.ui.pulseItem?.();
-    const color = item === 'star' ? 0xffd84a : item === 'shell' ? 0x3ddc84 : item === 'banana' ? 0xffe066 : 0xff6b3d;
+    const color = new THREE.Color(ITEM_META[item]?.color || '#ff6b3d').getHex();
     this.spawnBurst(r.x - Math.sin(r.yaw) * 1.8, r.y + 0.7, r.z - Math.cos(r.yaw) * 1.8, color, 18, 10);
     const effect = applyItemToRacer(r, item);
     r.boostTimer = effect.boostTimer;
     if (effect.boostStrength) r.boostStrength = effect.boostStrength;
     r.starTimer = effect.starTimer;
+    r.machineGunTimer = effect.machineGunTimer;
+    r.machineGunCooldown = 0;
+    r.shieldTimer = effect.shieldTimer;
+
     if (effect.spawn === 'shell') {
       const mesh = new THREE.Mesh(this.shellGeo, this.shellMat);
       mesh.position.set(r.x + Math.sin(r.yaw) * 2.6, r.y + 0.7, r.z + Math.cos(r.yaw) * 2.6);
@@ -727,15 +890,69 @@ export class KartGame {
       this.scene.add(mesh);
       this.projectiles.push({ type: 'banana', owner: r, mesh, x: mesh.position.x, y: mesh.position.y, z: mesh.position.z, life: 14 });
       if (r.isPlayer) this.audio.launch();
+    } else if (effect.spawn === 'fireRing') {
+      const mesh = new THREE.Mesh(this.fireRingGeo, this.fireRingMat);
+      const near = this.track.nearest(this._pos.set(r.x, r.y, r.z), r.hint, this._near);
+      mesh.position.set(r.x, r.y + 1.3, r.z);
+      mesh.rotation.y = r.yaw;
+      this.scene.add(mesh);
+      this.projectiles.push({
+        type: 'fireRing', owner: r, mesh,
+        x: mesh.position.x, y: mesh.position.y, z: mesh.position.z,
+        s: near.s, speed: 40, life: 3.8, hitIds: new Set(),
+      });
+      if (r.isPlayer) { this.audio.fireRing(); this.toast('🔥 FIRE RING!', 1.1); }
+    } else if (effect.spawn === 'rocket') {
+      const target = this.findRocketTarget(r);
+      const mesh = new THREE.Mesh(this.rocketGeo, this.rocketMat);
+      mesh.position.set(r.x + Math.sin(r.yaw) * 2.8, r.y + 1.0, r.z + Math.cos(r.yaw) * 2.8);
+      mesh.rotation.y = r.yaw;
+      this.scene.add(mesh);
+      this.projectiles.push({
+        type: 'rocket', owner: r, target, mesh,
+        x: mesh.position.x, y: mesh.position.y, z: mesh.position.z,
+        yaw: r.yaw, speed: 62, life: 4.8,
+      });
+      if (r.isPlayer) {
+        this.audio.lockOn();
+        this.audio.rocketLaunch();
+        this.toast(target ? `🔒 LOCKED: ${target.name.toUpperCase()}` : '🚀 ROCKET LAUNCHED!', 1.3);
+      }
+    } else if (effect.spawn === 'tnt') {
+      const mesh = new THREE.Mesh(this.tntGeo, this.tntMat);
+      mesh.position.set(r.x - Math.sin(r.yaw) * 3.2, r.y + 0.7, r.z - Math.cos(r.yaw) * 3.2);
+      this.scene.add(mesh);
+      this.projectiles.push({
+        type: 'tnt', owner: r, mesh,
+        x: mesh.position.x, y: mesh.position.y, z: mesh.position.z, life: 18,
+      });
+      if (r.isPlayer) { this.audio.launch(); this.toast('🧨 TNT DROPPED!', 1.1); }
     } else if (r.isPlayer) {
-      this.audio.boost();
-      this.shake = Math.max(this.shake, 0.18);
-      this.toast(item === 'star' ? '⭐ STAR POWER!' : '🍄 BOOST!', 1.2);
+      if (item === 'machineGun') {
+        this.shake = Math.max(this.shake, 0.1);
+        this.toast('🔫 MACHINE GUN!', 1.1);
+      } else if (item === 'shield') {
+        this.audio.shieldUp();
+        this.toast('🛡️ SHIELD UP!', 1.2);
+      } else {
+        this.audio.boost(item === 'star' ? 1.25 : 1);
+        this.shake = Math.max(this.shake, 0.18);
+        this.toast(item === 'star' ? '⭐ STAR POWER!' : '🍄 BOOST!', 1.2);
+      }
     }
   }
 
   applyHit(target) {
-    if (target.starTimer > 0 || target.finished) return;
+    if (target.finished) return;
+    if (target.shieldTimer > 0) {
+      this.spawnBurst(target.x, target.y + 1.0, target.z, 0x4dd2ff, 18, 10);
+      if (target.isPlayer) {
+        this.audio.shieldBlock();
+        this.toast('🛡️ BLOCKED!', 0.9);
+      }
+      return;
+    }
+    if (target.starTimer > 0) return;
     this.spawnBurst(target.x, target.y + 0.9, target.z, 0xffffff, 20, 11);
     target.spinTimer = 1.15;
     target.speed *= 0.32;
@@ -743,6 +960,7 @@ export class KartGame {
     target.drifting = false;
     target.driftCharge = 0;
     target.boostTimer = 0;
+    target.machineGunTimer = 0;
     if (target.isPlayer) {
       this.audio.hit();
       this.shake = Math.max(this.shake, 0.35);
@@ -752,6 +970,7 @@ export class KartGame {
 
   updateProjectiles(dt) {
     const half = this.track.width / 2;
+    let playerLock = null;
     for (let i = this.projectiles.length - 1; i >= 0; i -= 1) {
       const p = this.projectiles[i];
       p.life -= dt;
@@ -759,7 +978,7 @@ export class KartGame {
       if (p.type === 'shell') {
         p.x += Math.sin(p.yaw) * p.speed * dt;
         p.z += Math.cos(p.yaw) * p.speed * dt;
-        const near = this.track.nearest(new THREE.Vector3(p.x, p.y, p.z), 0);
+        const near = this.track.nearest(this._pos.set(p.x, p.y, p.z), 0, null, true);
         p.y = near.center.y + 0.7;
         if (Math.abs(near.lateral) > half + 1.0) {
           const tangentYaw = Math.atan2(near.tangent.x, near.tangent.z);
@@ -775,24 +994,96 @@ export class KartGame {
       } else if (p.type === 'banana') {
         p.mesh.rotation.y += dt * 2;
         this.emitTrail(p.x, p.y + 0.4, p.z, 0xffe066, dt * 6, 0.8, 0.9);
+      } else if (p.type === 'bullet') {
+        p.s = (p.s + p.speed * dt) % this.track.length;
+        const frame = this.track.sampleAt(p.s);
+        p.x = frame.center.x + frame.right.x * p.lane;
+        p.y = frame.center.y + 0.9;
+        p.z = frame.center.z + frame.right.z * p.lane;
+        p.mesh.position.set(p.x, p.y, p.z);
+        p.mesh.rotation.y = Math.atan2(frame.tangent.x, frame.tangent.z);
+      } else if (p.type === 'fireRing') {
+        p.s = ((p.s + p.speed * dt) % this.track.length + this.track.length) % this.track.length;
+        const frame = this.track.sampleAt(p.s);
+        p.x = frame.center.x;
+        p.y = frame.center.y + 1.3;
+        p.z = frame.center.z;
+        p.mesh.position.set(p.x, p.y, p.z);
+        p.mesh.rotation.z += dt * 6;
+        p.mesh.rotation.y = Math.atan2(frame.tangent.x, frame.tangent.z);
+        this.emitTrail(p.x, p.y + 0.6, p.z, 0xff7a1a, dt * 40, 3.4, 0.4);
+        if (!remove) {
+          for (const r of this.racers) {
+            if (r === p.owner || p.hitIds.has(r)) continue;
+            if (Math.hypot(r.x - p.x, r.z - p.z) < 3.4 && Math.abs(r.y - p.y) < 3) {
+              p.hitIds.add(r);
+              this.applyHit(r);
+              this.spawnBurst(r.x, r.y + 0.9, r.z, 0xff6b1a, 18, 10);
+              if (r.isPlayer || p.owner.isPlayer) this.audio.hit();
+            }
+          }
+        }
+      } else if (p.type === 'rocket') {
+        if (p.target && p.target.finished) p.target = null;
+        if (p.target && p.owner.isPlayer) playerLock = p.target;
+        if (p.target) {
+          const desired = Math.atan2(p.target.x - p.x, p.target.z - p.z);
+          const delta = shortestAngleDelta(p.yaw, desired);
+          p.yaw += THREE.MathUtils.clamp(delta, -3.4 * dt, 3.4 * dt);
+        }
+        p.x += Math.sin(p.yaw) * p.speed * dt;
+        p.z += Math.cos(p.yaw) * p.speed * dt;
+        const near = this.track.nearest(this._pos.set(p.x, p.y, p.z), 0, null, true);
+        p.y = near.center.y + 1.0;
+        p.mesh.position.set(p.x, p.y, p.z);
+        p.mesh.rotation.y = p.yaw;
+        this.emitTrail(p.x - Math.sin(p.yaw) * 0.9, p.y, p.z - Math.cos(p.yaw) * 0.9, 0xff944d, dt * 42, 1.2, 0.42);
+        if (Math.abs(near.lateral) > half + 8) remove = true;
+      } else if (p.type === 'tnt') {
+        p.mesh.rotation.y += dt * 0.8;
+        this.emitTrail(p.x, p.y + 0.9, p.z, 0xff944d, dt * 8, 0.6, 0.35);
       }
+
       if (!remove) {
-        for (const r of this.racers) {
-          if (r === p.owner && p.life > (p.type === 'shell' ? 4.0 : 13.4)) continue;
-          const d = Math.hypot(r.x - p.x, r.z - p.z);
-          if (d < (p.type === 'shell' ? 2.1 : 1.8) && Math.abs(r.y - p.y) < 2.6) {
-            this.applyHit(r);
-            this.spawnBurst(p.x, p.y, p.z, p.type === 'shell' ? 0x3ddc84 : 0xffe066, 14, 8);
-            if (r.isPlayer || p.owner.isPlayer) this.audio.hit();
+        if (p.type === 'rocket' || p.type === 'tnt') {
+          const triggered = p.type === 'rocket'
+            ? this.racers.some((r) => r !== p.owner && Math.hypot(r.x - p.x, r.z - p.z) < 3.0 && Math.abs(r.y - p.y) < 3)
+            : this.racers.some((r) => (r !== p.owner || p.life < 16.5)
+              && Math.hypot(r.x - p.x, r.z - p.z) < 2.7 && Math.abs(r.y - p.y) < 3);
+          if (triggered) {
+            this.explodeTnt(p.x, p.y, p.z);
+            if (p.type === 'rocket' && p.owner.isPlayer) this.toast('💥 DIRECT HIT!', 1.1);
             remove = true;
-            break;
+          }
+        } else {
+          for (const r of this.racers) {
+            if (r === p.owner) continue;
+            const radius = p.type === 'bullet' ? 2.2 : p.type === 'fireRing' ? 3.4 : p.type === 'shell' ? 2.1 : 1.8;
+            if (r === p.owner && p.life <= 13.4) continue;
+            const d = Math.hypot(r.x - p.x, r.z - p.z);
+            if (d < radius && Math.abs(r.y - p.y) < 2.6) {
+              this.applyHit(r);
+              this.spawnBurst(p.x, p.y, p.z, colorForProjectile(p.type), 14, 8);
+              if (r.isPlayer || p.owner.isPlayer) this.audio.hit();
+              remove = true;
+              break;
+            }
           }
         }
       }
       if (remove) {
+        if (p.type === 'tnt') this.explodeTnt(p.x, p.y, p.z);
         this.scene.remove(p.mesh);
         this.projectiles.splice(i, 1);
       }
+    }
+    if (playerLock && this.lockMarker) {
+      this.lockMarker.visible = true;
+      this.lockMarker.position.set(playerLock.x, playerLock.y + 2.8, playerLock.z);
+      this.lockMarker.rotation.z = this.elapsed * 4;
+      this.lockMarker.scale.setScalar(1 + Math.sin(this.elapsed * 12) * 0.08);
+    } else if (this.lockMarker) {
+      this.lockMarker.visible = false;
     }
   }
 
@@ -950,6 +1241,8 @@ export class KartGame {
       driftTier: player.driftTier || 0,
       boosting: player.boostTimer > 0 || player.starTimer > 0,
       star: player.starTimer > 0,
+      shield: player.shieldTimer > 0,
+      machineGun: player.machineGunTimer > 0,
       wrongWay: player.wrongWay,
       track: this.track,
       racersList: this.racers,
@@ -976,6 +1269,8 @@ export class KartGame {
         ? { position: standings.findIndex((r) => r.isPlayer) + 1, time: player.finishTime }
         : null,
       trackId: this.selectedTrackId,
+      kartId: this.selectedKartId,
+      driverId: this.selectedDriverId,
     };
   }
 
@@ -1007,6 +1302,13 @@ export class KartGame {
         TRACKS.length === 3 && ids.size === 3 && themes.size === 3
           && TRACKS.every((t) => t.points.length >= 12 && t.width >= 14),
         `3 tracks with distinct themes: ${[...themes].join(', ')}`,
+      ];
+    });
+    check('distinctLongerRoutes', () => {
+      const [a, b, c] = TRACKS.map((def) => buildTrack(def).length);
+      return [
+        b > a * 1.8 && c > a * 2.0 && Math.abs(b - c) > 100,
+        `Track lengths: ${a.toFixed(0)}m / ${b.toFixed(0)}m / ${c.toFixed(0)}m.`,
       ];
     });
     check('splineClosedAndProjectable', () => {
@@ -1055,14 +1357,17 @@ export class KartGame {
       ];
     });
     check('itemEffects', () => {
-      const base = { boostTimer: 0, starTimer: 0 };
+      const base = { boostTimer: 0, starTimer: 0, machineGunTimer: 0, shieldTimer: 0 };
       const boost = applyItemToRacer(base, 'boost');
       const star = applyItemToRacer(base, 'star');
-      const shell = applyItemToRacer(base, 'shell');
-      const banana = applyItemToRacer(base, 'banana');
+      const gun = applyItemToRacer(base, 'machineGun');
+      const shield = applyItemToRacer(base, 'shield');
+      const spawns = ['shell', 'banana', 'fireRing', 'rocket', 'tnt']
+        .map((item) => applyItemToRacer(base, item).spawn);
       return [
-        boost.boostTimer > 0 && star.starTimer > 0 && shell.spawn === 'shell' && banana.spawn === 'banana',
-        'All 4 items produce their distinct race effects.',
+        boost.boostTimer > 0 && star.starTimer > 0 && gun.machineGunTimer > 0 && shield.shieldTimer > 0
+          && spawns.join(',') === 'shell,banana,fireRing,rocket,tnt',
+        'All 9 items produce their distinct race effects.',
       ];
     });
     check('standingsOrder', () => {
@@ -1143,6 +1448,28 @@ export class KartGame {
       a.startMusic();
       a.stopMusic();
       return [true, 'Audio engine degrades safely before user gesture.'];
+    });
+    check('garageCatalog', () => {
+      const kartIds = new Set(KARTS.map((k) => k.id));
+      const styles = new Set(KARTS.map((k) => k.style));
+      const driverIds = new Set(DRIVERS.map((d) => d.id));
+      const species = new Set(DRIVERS.map((d) => d.species));
+      return [
+        KARTS.length >= 6 && kartIds.size === KARTS.length && styles.size === KARTS.length
+          && DRIVERS.length >= 6 && driverIds.size === DRIVERS.length && species.size === DRIVERS.length,
+        `${KARTS.length} distinct karts and ${DRIVERS.length} animal drivers.`,
+      ];
+    });
+    check('kartHandlingMods', () => {
+      const comet = applyKartMods(DEFAULT_TUNING, getKart('comet'));
+      const hopper = applyKartMods(DEFAULT_TUNING, getKart('hopper'));
+      const zip = applyKartMods(DEFAULT_TUNING, getKart('zip'));
+      const crusher = applyKartMods(DEFAULT_TUNING, getKart('crusher'));
+      return [
+        comet.maxSpeed > hopper.maxSpeed && hopper.acceleration > comet.acceleration
+          && zip.steering > crusher.steering && zip.driftChargeRate > crusher.driftChargeRate,
+        'Kart choice meaningfully changes speed, acceleration, steering and drift.',
+      ];
     });
     return tests;
   }

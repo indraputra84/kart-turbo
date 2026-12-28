@@ -1,6 +1,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { TRACKS } from './tracks.js';
 import { KartGame, TUNING_SCHEMA } from './game.js';
+import { KARTS, DRIVERS, getKart, getDriver } from './garage.js';
+import { createShowcase } from './showcase.js';
 import { AudioEngine } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -19,6 +21,8 @@ renderer.shadowMap.enabled = false;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 2200);
 const audio = new AudioEngine();
+const showcase = createShowcase();
+let activeTab = 'tracks';
 let bounds = null;
 let lastPhase = 'menu';
 
@@ -118,6 +122,113 @@ const ui = {
       wrap.append(btn);
     }
   },
+  setGarageSelection(kartId, driverId) {
+    const kart = getKart(kartId);
+    const driver = getDriver(driverId);
+    this.renderKartCards(kart.id, driver.id);
+    this.renderDriverCards(kart.id, driver.id);
+    $('garage-summary').innerHTML = `${driver.emoji} <span>${driver.name}</span> · ${kart.emoji} ${kart.name}`;
+    $('preview-kart-name').textContent = `${kart.emoji} ${kart.name}`;
+    $('preview-driver-name').textContent = `${driver.emoji} ${driver.name} the ${driver.species} · ${driver.trait}`;
+    $('preview-stats').innerHTML = `
+      <span class="pill">${kart.tag}</span>
+      <span class="pill">SPD ${kart.stats.speed}</span>
+      <span class="pill">ACC ${kart.stats.accel}</span>
+      <span class="pill">HDL ${kart.stats.handling}</span>`;
+    showcase.setSelection(kart.id, driver.id);
+  },
+  renderKartCards(selectedKartId, selectedDriverId) {
+    const wrap = $('kart-cards');
+    wrap.innerHTML = '';
+    for (const k of KARTS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'garage-card' + (k.id === selectedKartId ? ' selected' : '');
+      btn.dataset.kartId = k.id;
+      btn.style.setProperty('--card-accent', k.accent);
+      const swatch = document.createElement('div');
+      swatch.className = 'garage-swatch';
+      swatch.style.background = k.cardGradient;
+      const head = document.createElement('div');
+      head.className = 'garage-head';
+      const icon = document.createElement('span');
+      icon.className = 'garage-icon';
+      icon.textContent = k.emoji;
+      const tag = document.createElement('span');
+      tag.className = 'pill';
+      tag.textContent = k.id === selectedKartId ? '✓ SELECTED' : k.tag;
+      head.append(icon, tag);
+      const name = document.createElement('div');
+      name.className = 'garage-name';
+      name.textContent = k.name;
+      const sub = document.createElement('div');
+      sub.className = 'garage-sub';
+      sub.textContent = k.subtitle;
+      const stats = document.createElement('div');
+      stats.className = 'stats';
+      for (const [label, value] of [['Speed', k.stats.speed], ['Accel', k.stats.accel], ['Handling', k.stats.handling]]) {
+        const row = document.createElement('div');
+        row.className = 'stat-row';
+        const l = document.createElement('span');
+        l.className = 'stat-mini';
+        l.textContent = label;
+        const bar = document.createElement('div');
+        bar.className = 'stat-bar';
+        const fill = document.createElement('div');
+        fill.className = 'stat-fill';
+        fill.style.width = `${value}%`;
+        bar.append(fill);
+        row.append(l, bar);
+        stats.append(row);
+      }
+      btn.append(swatch, head, name, sub, stats);
+      btn.addEventListener('click', () => {
+        audio.unlock();
+        audio.click();
+        game.selectKart(k.id);
+      });
+      wrap.append(btn);
+    }
+  },
+  renderDriverCards(selectedKartId, selectedDriverId) {
+    const wrap = $('driver-cards');
+    wrap.innerHTML = '';
+    for (const d of DRIVERS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'garage-card' + (d.id === selectedDriverId ? ' selected' : '');
+      btn.dataset.driverId = d.id;
+      btn.style.setProperty('--card-accent', '#' + new THREE.Color(d.accent).getHexString());
+      const swatch = document.createElement('div');
+      swatch.className = 'garage-swatch';
+      swatch.style.background = `linear-gradient(135deg, #${new THREE.Color(d.accent).getHexString()} 0%, #1e2438 100%)`;
+      const head = document.createElement('div');
+      head.className = 'garage-head';
+      const icon = document.createElement('span');
+      icon.className = 'garage-icon';
+      icon.textContent = d.emoji;
+      const tag = document.createElement('span');
+      tag.className = 'pill';
+      tag.textContent = d.id === selectedDriverId ? '✓ SELECTED' : d.species;
+      head.append(icon, tag);
+      const name = document.createElement('div');
+      name.className = 'garage-name';
+      name.textContent = d.name;
+      const sub = document.createElement('div');
+      sub.className = 'garage-sub';
+      sub.textContent = `The ${d.species}`;
+      const trait = document.createElement('div');
+      trait.className = 'driver-trait';
+      trait.textContent = d.trait;
+      btn.append(swatch, head, name, sub, trait);
+      btn.addEventListener('click', () => {
+        audio.unlock();
+        audio.click();
+        game.selectDriver(d.id);
+      });
+      wrap.append(btn);
+    }
+  },
   setTrackInfo(def, track, bestLaps = {}) {
     document.documentElement.style.setProperty('--accent', def.accent);
     let minX = Infinity; let maxX = -Infinity; let minZ = Infinity; let maxZ = -Infinity;
@@ -179,7 +290,11 @@ const ui = {
 
     const charge = Math.min(1, data.driftCharge / 1.6);
     $('drift-fill').style.width = `${Math.round(charge * 100)}%`;
-    $('boost-tag').textContent = data.star ? '⭐ INVINCIBLE' : data.boosting ? '🔥 TURBO BOOST' : '';
+    const status = [];
+    if (data.shield) status.push('🛡️ SHIELD');
+    if (data.machineGun) status.push('🔫 MACHINE GUN');
+    $('boost-tag').textContent = status.length ? status.join(' · ')
+      : data.star ? '⭐ INVINCIBLE' : data.boosting ? '🔥 TURBO BOOST' : '';
     $('wrong-way').classList.toggle('hidden', !data.wrongWay);
     drawMinimap(data);
   },
@@ -228,6 +343,19 @@ const storage = sdk?.storage || {
 };
 game.setStorage(storage);
 game.loadBestLaps();
+game.loadGarage();
+
+for (const tab of document.querySelectorAll('.tab')) {
+  tab.addEventListener('click', () => {
+    audio.unlock();
+    audio.click();
+    activeTab = tab.dataset.tab;
+    for (const t of document.querySelectorAll('.tab')) t.classList.toggle('active', t === tab);
+    for (const pane of document.querySelectorAll('.tab-pane')) {
+      pane.classList.toggle('hidden', pane.id !== `tab-${activeTab}`);
+    }
+  });
+}
 
 function setMute(muted) {
   audio.setMuted(muted);
@@ -249,8 +377,57 @@ fetch('./tuning.json')
     for (const [k, spec] of Object.entries(schema)) {
       if (k in game.tuning && typeof spec === 'number') game.tuning[k] = spec;
     }
+    game.refreshTuning();
   })
   .catch(() => {});
+
+// Intro gate: first key/touch requests fullscreen and (on phones) landscape orientation.
+const introEl = $('intro');
+const rotateHint = $('rotate-hint');
+let introDismissed = false;
+
+function updateRotateHint() {
+  const landscape = (screen.orientation?.type || '').startsWith('landscape')
+    || window.innerWidth > window.innerHeight;
+  rotateHint.classList.toggle('hidden', !(isMobileDevice() && !landscape));
+}
+
+function lockLandscape() {
+  if (!isMobileDevice()) return;
+  const orientation = screen.orientation || screen;
+  const lock = orientation?.lock || orientation?.lockOrientation;
+  try {
+    const res = lock?.call(orientation, 'landscape', 'landscape-primary');
+    if (res && typeof res.catch === 'function') res.catch(() => {});
+  } catch { /* Orientation lock is unavailable on some mobile browsers (e.g. iOS Safari). */ }
+  updateRotateHint();
+}
+
+function enterFullscreen() {
+  const root = document.documentElement;
+  const request = root.requestFullscreen || root.webkitRequestFullscreen;
+  if (request && !document.fullscreenElement && !document.webkitFullscreenElement) {
+    try {
+      const res = request.call(root);
+      if (res && typeof res.catch === 'function') res.catch(() => {});
+    } catch { /* Fullscreen is unavailable in this browser context. */ }
+  }
+  lockLandscape();
+}
+
+function dismissIntro() {
+  if (introDismissed) return;
+  introDismissed = true;
+  enterFullscreen();
+  audio.unlock();
+  audio.click();
+  introEl.classList.add('hidden');
+  game.startRace();
+}
+introEl.addEventListener('pointerdown', (e) => { e.preventDefault(); dismissIntro(); });
+introEl.addEventListener('click', dismissIntro);
+window.addEventListener('fullscreenchange', updateRotateHint);
+window.addEventListener('orientationchange', () => { syncTouchMode(); updateRotateHint(); });
 
 // Keyboard input
 const keys = new Set();
@@ -269,6 +446,13 @@ function syncKeyboard() {
   inp.drift = keys.has('Space') || keys.has('ShiftLeft') || keys.has('ShiftRight');
 }
 window.addEventListener('keydown', (e) => {
+  if (!introDismissed) {
+    e.preventDefault();
+    dismissIntro();
+    keys.add(e.code);
+    syncKeyboard();
+    return;
+  }
   audio.unlock();
   if (e.code in keyMap || e.code.startsWith('Arrow')) e.preventDefault();
   if (e.repeat) return;
@@ -294,6 +478,7 @@ window.addEventListener('blur', () => {
 
 // Buttons
 $('start').addEventListener('click', () => {
+  enterFullscreen();
   audio.unlock();
   audio.click();
   game.startRace();
@@ -302,7 +487,6 @@ $('resume-btn').addEventListener('click', () => { audio.click(); game.resume(); 
 $('pause-restart-btn').addEventListener('click', () => { audio.click(); game.restart(); });
 $('pause-menu-btn').addEventListener('click', () => { audio.click(); game.showMenu(); });
 $('again-btn').addEventListener('click', () => { audio.click(); game.restart(); });
-$('next-btn').addEventListener('click', () => { audio.click(); game.nextTrack(); });
 $('results-menu-btn').addEventListener('click', () => { audio.click(); game.showMenu(); });
 
 // Touch controls (mobile only)
@@ -350,7 +534,7 @@ bindTouch('t-item', null, () => { game.input.useItem = true; });
 $('t-pause').addEventListener('click', (e) => { e.preventDefault(); audio.click(); game.pause(); });
 
 window.addEventListener('resize', () => {
-  syncTouchMode();
+  updateRotateHint();
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, renderer.getPixelRatio()));
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -371,9 +555,15 @@ window.__omGame = {
       for (const [k, v] of Object.entries(patch || {})) {
         if (k in game.tuning && typeof v === 'number') game.tuning[k] = v;
       }
+      game.refreshTuning();
       return { ...game.tuning };
     },
     schema: TUNING_SCHEMA,
+  },
+  garage: {
+    get: () => ({ kartId: game.selectedKartId, driverId: game.selectedDriverId }),
+    selectKart: (kartId) => game.selectKart(kartId),
+    selectDriver: (driverId) => game.selectDriver(driverId),
   },
 };
 
@@ -403,6 +593,10 @@ function frame(now) {
     remaining -= step;
   }
   renderer.render(scene, camera);
+  if (game.phase === 'menu') {
+    showcase.update(Math.min(0.05, rawDt), activeTab);
+    showcase.render(renderer, $('preview-stage').getBoundingClientRect());
+  }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
