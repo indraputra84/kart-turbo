@@ -173,6 +173,9 @@ const ui = {
     $('item-icon').textContent = item ? item.icon : '—';
     $('item-label').textContent = item ? item.label : 'NO ITEM';
     $('item-key').textContent = item ? 'Press E / tap ITEM' : 'Hit ? boxes';
+    const itemBtn = $('t-item');
+    itemBtn.textContent = item ? item.icon : 'ITEM';
+    itemBtn.classList.toggle('has-item', Boolean(item));
 
     const charge = Math.min(1, data.driftCharge / 1.6);
     $('drift-fill').style.width = `${Math.round(charge * 100)}%`;
@@ -302,22 +305,52 @@ $('again-btn').addEventListener('click', () => { audio.click(); game.restart(); 
 $('next-btn').addEventListener('click', () => { audio.click(); game.nextTrack(); });
 $('results-menu-btn').addEventListener('click', () => { audio.click(); game.showMenu(); });
 
-// Touch controls
-function bindTouch(id, onDown, onUp) {
+// Touch controls (mobile only)
+function isMobileDevice() {
+  return window.matchMedia('(pointer: coarse)').matches
+    || (navigator.maxTouchPoints > 0 && Math.min(window.innerWidth, window.innerHeight) <= 820);
+}
+function syncTouchMode() {
+  document.body.classList.toggle('touch-device', isMobileDevice());
+}
+syncTouchMode();
+
+const touchState = { left: false, right: false, gas: false, brake: false, drift: false };
+function syncTouchInput() {
+  game.input.steer = (touchState.right ? 1 : 0) - (touchState.left ? 1 : 0);
+  game.input.throttle = touchState.gas;
+  game.input.brake = touchState.brake;
+  game.input.drift = touchState.drift;
+}
+function bindTouch(id, key, onItem) {
   const el = $(id);
-  el.addEventListener('pointerdown', (e) => { e.preventDefault(); audio.unlock(); onDown(); });
-  for (const evt of ['pointerup', 'pointercancel', 'pointerleave']) {
-    el.addEventListener(evt, (e) => { e.preventDefault(); onUp(); });
+  const set = (down) => {
+    el.classList.toggle('pressed', down);
+    if (key) {
+      touchState[key] = down;
+      syncTouchInput();
+    } else if (down && onItem) onItem();
+  };
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    audio.unlock();
+    try { el.setPointerCapture(e.pointerId); } catch {}
+    set(true);
+  });
+  for (const evt of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    el.addEventListener(evt, (e) => { e.preventDefault(); set(false); });
   }
 }
-bindTouch('t-left', () => { game.input.steer = -1; }, () => { if (game.input.steer < 0) game.input.steer = 0; });
-bindTouch('t-right', () => { game.input.steer = 1; }, () => { if (game.input.steer > 0) game.input.steer = 0; });
-bindTouch('t-gas', () => { game.input.throttle = true; }, () => { game.input.throttle = false; });
-bindTouch('t-brake', () => { game.input.brake = true; }, () => { game.input.brake = false; });
-bindTouch('t-drift', () => { game.input.drift = true; }, () => { game.input.drift = false; });
-bindTouch('t-item', () => { game.input.useItem = true; }, () => {});
+bindTouch('t-left', 'left');
+bindTouch('t-right', 'right');
+bindTouch('t-brake', 'brake');
+bindTouch('t-gas', 'gas');
+bindTouch('t-drift', 'drift');
+bindTouch('t-item', null, () => { game.input.useItem = true; });
+$('t-pause').addEventListener('click', (e) => { e.preventDefault(); audio.click(); game.pause(); });
 
 window.addEventListener('resize', () => {
+  syncTouchMode();
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, renderer.getPixelRatio()));
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   camera.aspect = window.innerWidth / window.innerHeight;

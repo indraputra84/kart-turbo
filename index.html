@@ -83,17 +83,51 @@
   .result-stats { margin-top: 14px; display: flex; justify-content: center; gap: 28px; font-size: 13px; color: rgba(255,255,255,0.75); }
   .result-stats strong { display: block; font-size: 20px; color: #fff; font-variant-numeric: tabular-nums; }
 
-  /* TOUCH */
+  /* TOUCH (mobile only) */
   #touch { display: none; pointer-events: none; }
-  .touch-btn { pointer-events: auto; position: absolute; width: 64px; height: 64px; border-radius: 50%; background: rgba(15,20,36,0.65); border: 2px solid rgba(255,255,255,0.35); font-size: 24px; font-weight: 900; }
-  .touch-btn:active { background: rgba(255,176,59,0.6); }
-  #t-left { left: 18px; bottom: 96px; }
-  #t-right { left: 96px; bottom: 96px; }
-  #t-gas { right: 18px; bottom: 96px; }
-  #t-brake { right: 96px; bottom: 96px; }
-  #t-drift { right: 18px; bottom: 176px; font-size: 12px; }
-  #t-item { left: 50%; bottom: 96px; transform: translateX(-50%); font-size: 12px; }
-  @media (pointer: coarse) { #touch.active { display: block; } .controls-hint { display: none; } }
+  .touch-btn {
+    pointer-events: auto; position: absolute; width: 66px; height: 66px; border-radius: 50%;
+    background: rgba(15,20,36,0.62); border: 2px solid rgba(255,255,255,0.42);
+    box-shadow: 0 4px 14px rgba(0,0,0,0.35);
+    font-size: 24px; font-weight: 900; touch-action: none;
+  }
+  .touch-btn.pressed, .touch-btn:active { background: rgba(255,176,59,0.72); border-color: #ffd166; transform: scale(0.94); }
+  #t-left { left: 14px; bottom: 14px; }
+  #t-right { left: 88px; bottom: 14px; }
+  #t-brake { right: 88px; bottom: 14px; }
+  #t-gas { right: 14px; bottom: 14px; }
+  #t-item { left: 14px; bottom: 90px; font-size: 11px; letter-spacing: 0.04em; }
+  #t-item.has-item { font-size: 26px; }
+  #t-drift { right: 14px; bottom: 90px; font-size: 11px; letter-spacing: 0.04em; }
+  #t-pause { left: 50%; top: 10px; transform: translateX(-50%); width: 40px; height: 40px; font-size: 15px; }
+  #t-pause.pressed, #t-pause:active { transform: translateX(-50%) scale(0.94); }
+  @media (pointer: coarse) {
+    body.touch-device #touch.active { display: block; }
+    .controls-hint { display: none; }
+    #hud-topleft { top: 10px; left: 10px; padding: 7px 11px; gap: 12px; }
+    #hud-topleft .stat-value { font-size: 18px; }
+    #minimap-wrap { top: 10px; right: 10px; padding: 6px; }
+    #minimap { width: 96px; height: 96px; }
+    #hud-speed { top: 76px; bottom: auto; left: 10px; padding: 6px 11px; }
+    #hud-speed strong { font-size: 24px; }
+    #drift-box { left: 50%; right: auto; bottom: 96px; transform: translateX(-50%); width: 150px; padding: 7px 10px; }
+    #item-slot { bottom: 14px; padding: 6px 12px; min-width: 132px; }
+    #item-icon { font-size: 20px; }
+    #item-key { display: none; }
+    #countdown { font-size: clamp(58px, 14vw, 110px); }
+  }
+  @media (pointer: coarse) and (max-width: 560px) {
+    .touch-btn { width: 56px; height: 56px; font-size: 20px; }
+    #t-right { left: 76px; }
+    #t-brake { right: 76px; }
+    #t-item, #t-drift { bottom: 78px; font-size: 10px; }
+    #drift-box { bottom: 84px; width: 124px; }
+    #item-slot { min-width: 116px; }
+    #minimap { width: 76px; height: 76px; }
+    #hud-speed { top: 68px; }
+    #t-pause { left: auto; right: 10px; top: 98px; transform: none; }
+    #t-pause.pressed, #t-pause:active { transform: scale(0.94); }
+  }
   @media (max-width: 760px) {
     #menu { padding: 14px; }
     .cards { gap: 8px; }
@@ -180,12 +214,13 @@
 </div>
 
 <div id="touch" class="overlay">
-  <button id="t-left" class="touch-btn" type="button">◀</button>
-  <button id="t-right" class="touch-btn" type="button">▶</button>
-  <button id="t-gas" class="touch-btn" type="button">▲</button>
-  <button id="t-brake" class="touch-btn" type="button">▼</button>
-  <button id="t-drift" class="touch-btn" type="button">DRIFT</button>
-  <button id="t-item" class="touch-btn" type="button">ITEM</button>
+  <button id="t-left" class="touch-btn" type="button" aria-label="Steer left">◀</button>
+  <button id="t-right" class="touch-btn" type="button" aria-label="Steer right">▶</button>
+  <button id="t-brake" class="touch-btn" type="button" aria-label="Brake">▼</button>
+  <button id="t-gas" class="touch-btn" type="button" aria-label="Accelerate">▲</button>
+  <button id="t-item" class="touch-btn" type="button" aria-label="Use item">ITEM</button>
+  <button id="t-drift" class="touch-btn" type="button" aria-label="Drift">DRIFT</button>
+  <button id="t-pause" class="touch-btn" type="button" aria-label="Pause">Ⅱ</button>
 </div>
 
 <script type="module" src="./src/main.js"></script>
