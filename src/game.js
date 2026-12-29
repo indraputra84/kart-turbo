@@ -1498,11 +1498,11 @@ export class KartGame {
   }
 
   getStats() {
-    const info = this.renderer.info;
+    const info = this.lastRenderInfo || this.renderer.info.render;
     return {
       fps: Math.round(this.fps || 60),
-      drawCalls: info.render.calls,
-      triangles: info.render.triangles,
+      drawCalls: info.calls,
+      triangles: info.triangles,
       shadows: Boolean(this.world?.sun?.castShadow),
       entities: this.racers.length + this.projectiles.length + this.particles.length
         + this.world.itemBoxes.length + this.skidMesh.count + this.smoke.length,

@@ -714,14 +714,25 @@ export function createKart({ kart = KARTS[0], driver = DRIVERS[0], number = 1, i
   // Player-only headlight beam and underbody light: accents the kart without
   // multiplying shadow-casting lights for all eight racers.
   if (isPlayer) {
-    const spot = new THREE.SpotLight(0xfff3d4, 2.6, 34, Math.PI / 5.2, 0.6, 1.3);
-    spot.position.set(0, spec.bodyY + 0.2, spec.frontBumperZ);
-    spot.target.position.set(0, 0.1, spec.frontBumperZ + 12);
-    spot.castShadow = false;
-    body.add(spot, spot.target);
-    const underglow = new THREE.PointLight(kart.trim, 0.8, 6, 1.8);
-    underglow.position.set(0, 0.28, 0);
-    underglow.castShadow = false;
+    // Additive beam/glow meshes give the same look without two extra dynamic
+    // lights in every PBR fragment shader across the whole scene.
+    const beam = new THREE.Mesh(
+      new THREE.ConeGeometry(1.6, 9, 16, 1, true).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({
+        color: 0xfff3d4, transparent: true, opacity: 0.045,
+        blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+      }),
+    );
+    beam.position.set(0, spec.bodyY + 0.2, spec.frontBumperZ + 4.5);
+    body.add(beam);
+    const underglow = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.8, 4.0).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({
+        color: kart.trim, transparent: true, opacity: 0.12,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      }),
+    );
+    underglow.position.set(0, 0.07, 0.2);
     root.add(underglow);
   }
 

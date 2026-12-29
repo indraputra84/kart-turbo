@@ -20,13 +20,20 @@ function cheapSkyShader(material) {
     void main() {
       vec3 dir = normalize(vDirection);
       float height = dir.y;
-      vec3 sky = mix(uHorizon, uZenith, height <= 0.0 ? 0.0 : pow(clamp(height, 0.0001, 1.0), 0.42));
+      float h = clamp(height, 0.0, 1.0);
+      vec3 sky = mix(uHorizon, uZenith, sqrt(h) * 0.82 + h * 0.18);
       sky = mix(sky, uGround, 1.0 - smoothstep(-0.10, 0.0, height));
-      float sunDot = clamp(dot(dir, normalize(uSunDirection)), 0.0, 1.0);
-      float safeSunDot = max(0.0001, sunDot);
-      sky += uSunColor * pow(safeSunDot, 6.0) * uHaze * (1.0 - smoothstep(0.0, 0.6, height));
-      sky += uSunColor * pow(safeSunDot, uSunGlow) * 0.9;
-      sky += uSunColor * smoothstep(1.0 - uSunSize, 1.0 - uSunSize * 0.25, sunDot) * 6.0;
+      float d = clamp(dot(dir, uSunDirection), 0.0, 1.0);
+      float d2 = d * d;
+      float d4 = d2 * d2;
+      float d8 = d4 * d4;
+      float d16 = d8 * d8;
+      float d32 = d16 * d16;
+      float d64 = d32 * d32;
+      float d128 = d64 * d64;
+      float haze = (1.0 - smoothstep(0.0, 0.6, height)) * uHaze;
+      sky += uSunColor * (d2 * d4 * 0.5 * haze + d128 * d64 * d8 * 0.9);
+      sky += uSunColor * smoothstep(1.0 - uSunSize, 1.0 - uSunSize * 0.25, d) * 6.0;
       gl_FragColor = vec4(sky, 1.0);
     }
   `;
@@ -154,61 +161,7 @@ function asphaltTextures(theme, edgeGlow, baseColor) {
     }
   });
 
-  // Bump map from the same aggregate grain gives real micro-relief under raking sun.
-  const bumpMap = makeCanvasTexture(256, 256, (ctx, w, h) => {
-    const rand = seeded(seed + 71);
-    ctx.fillStyle = '#808080';
-    ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < 7500; i += 1) {
-      const v = Math.floor(65 + rand() * 155);
-      ctx.fillStyle = `rgb(${v},${v},${v})`;
-      ctx.fillRect(rand() * w, rand() * h, 1 + rand() * 2, 1 + rand() * 2);
-    }
-    for (let i = 0; i < 10; i += 1) {
-      let x = rand() * w;
-      let y = rand() * h;
-      ctx.strokeStyle = '#3a3a3a';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      for (let s = 0; s < 5; s += 1) {
-        x += (rand() - 0.5) * 28;
-        y += (rand() - 0.5) * 28;
-        ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-    }
-  }, false);
-
-  // Roughness variation: polished tyre lanes are smoother than coarse aggregate.
-  const roughnessMap = makeCanvasTexture(256, 256, (ctx, w, h) => {
-    const rand = seeded(seed + 191);
-    ctx.fillStyle = theme === 'neon' ? '#9a9a9a' : '#d2d2d2';
-    ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < 28; i += 1) {
-      const x = rand() * w;
-      const y = rand() * h;
-      const r = 18 + rand() * 60;
-      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-      const dark = theme === 'neon' && rand() > 0.45;
-      g.addColorStop(0, dark ? 'rgba(50,50,50,0.55)' : 'rgba(255,255,255,0.22)');
-      g.addColorStop(1, 'rgba(128,128,128,0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    for (const cx of [w * 0.27, w * 0.73]) {
-      const g = ctx.createLinearGradient(cx - 22, 0, cx + 22, 0);
-      g.addColorStop(0, 'rgba(90,90,90,0)');
-      g.addColorStop(0.5, 'rgba(90,90,90,0.35)');
-      g.addColorStop(1, 'rgba(90,90,90,0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(cx - 22, 0, 44, h);
-    }
-  }, false);
-
-  return { map, bumpMap, roughnessMap };
+  return { map };
 }
 
 function roadEmissiveTexture(theme, edgeGlow) {
@@ -1081,7 +1034,7 @@ function placeRoadsideProps(scene, track, def) {
     { geo: box(0.85, 0.24, 0.46, 0.06, 2), x: 1.95, y: 7.15 },
   ]);
   const lensGeo = box(0.72, 0.08, 0.36, 0.03, 1);
-  addInstanced(scene, lampGeo, poleMat, lamps, true);
+  addInstanced(scene, lampGeo, poleMat, lamps, false);
   addInstanced(scene, lensGeo, bulbMat, lamps.map((t) => ({
     ...t, x: t.x + Math.cos(t.yaw) * 1.95, z: t.z - Math.sin(t.yaw) * 1.95, y: t.y + 7.0,
   })));
@@ -1109,7 +1062,7 @@ function placeRoadsideProps(scene, track, def) {
     });
     const subset = boards.filter((_, i) => i % sponsorLabels.length === idx)
       .map((t) => ({ ...t, y: t.y + 1.85 }));
-    addInstanced(scene, box(5.4, 1.25, 0.16, 0.05, 1), mat, subset, true);
+    addInstanced(scene, box(5.4, 1.25, 0.16, 0.05, 1), mat, subset, false);
   });
   if (boards.length) {
     const frameGeo = composeGeo([
@@ -1117,7 +1070,7 @@ function placeRoadsideProps(scene, track, def) {
       { geo: new THREE.CylinderGeometry(0.07, 0.07, 1.3, 7), x: 2.45, y: -1.2 },
     ]);
     addInstanced(scene, frameGeo, createMaterial(MaterialPreset.GUNMETAL, { color: 0x2b3140 }),
-      boards.map((t) => ({ ...t, y: t.y + 1.85 })), true);
+      boards.map((t) => ({ ...t, y: t.y + 1.85 })), false);
   }
 
   const tyreGeo = composeGeo(Array.from({ length: 2 }, (_, k) => ({
@@ -1407,19 +1360,19 @@ export function buildWorld(scene, track) {
   range.position.set(midX, 0, midZ);
   scene.add(range);
   const clouds = createCloudLayer({
-    count: def.theme === 'neon' ? 5 : 9,
+    count: def.theme === 'neon' ? 4 : 6,
     radius: Math.max(420, maxR + 260),
     color: def.theme === 'neon' ? 0x6a4fa8 : 0xffffff,
   });
   clouds.position.set(midX, 0, midZ);
   scene.add(clouds);
-  // A player-following sun keeps a tight ±92m shadow frustum: crisp kart and
-  // spectator shadows at 1024px without a heavy shadow map.
+  // A player-following sun with a tight ±68m frustum keeps 1024px shadows crisp
+  // while culling most distant casters.
   const sunOffset = new THREE.Vector3(def.sun.position.x, def.sun.position.y, def.sun.position.z);
   const sun = createSunLight({
     ...def.sun,
     color: def.theme === 'neon' ? def.sun.color : new THREE.Color(def.sun.color).multiplyScalar(0.85).getHex(),
-    radius: 92,
+    radius: 68,
     mapSize: 1024,
   });
   sun.position.copy(sunOffset);
@@ -1445,7 +1398,7 @@ export function buildWorld(scene, track) {
   if (def.sea) {
     const sea = new THREE.Mesh(
       new THREE.CircleGeometry(maxR + 440, 56),
-      new THREE.MeshStandardMaterial({ color: 0x159bd0, roughness: 0.22, metalness: 0.15 }),
+      new THREE.MeshBasicMaterial({ color: 0x159bd0 }),
     );
     sea.rotation.x = -Math.PI / 2;
     sea.position.set(midX, -0.45, midZ);
@@ -1454,7 +1407,7 @@ export function buildWorld(scene, track) {
     const islandR = maxR + 90;
     const shore = new THREE.Mesh(
       new THREE.CircleGeometry(islandR + 12, 64),
-      createMaterial(MaterialPreset.SAND, { color: 0xe9d49a, roughness: 0.95 }),
+      new THREE.MeshBasicMaterial({ color: 0xe9d49a }),
     );
     shore.rotation.x = -Math.PI / 2;
     shore.position.set(midX, -0.38, midZ);
@@ -1462,7 +1415,7 @@ export function buildWorld(scene, track) {
 
     const beach = new THREE.Mesh(
       new THREE.CircleGeometry(islandR, 64),
-      createMaterial(MaterialPreset.SAND, { color: 0xf6e3b3, roughness: 0.95 }),
+      new THREE.MeshLambertMaterial({ color: 0xf6e3b3 }),
     );
     beach.rotation.x = -Math.PI / 2;
     beach.position.set(midX, -0.3, midZ);
@@ -1472,9 +1425,7 @@ export function buildWorld(scene, track) {
     const groundSize = (maxR + 460) * 2;
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(groundSize, groundSize),
-      createMaterial(def.theme === 'frost' ? MaterialPreset.SAND : MaterialPreset.GRASS, {
-        color: def.groundColor, roughness: 0.95,
-      }),
+      new THREE.MeshLambertMaterial({ color: def.groundColor }),
     );
     ground.rotation.x = -Math.PI / 2;
     ground.position.set(midX, -0.8, midZ);
@@ -1485,16 +1436,13 @@ export function buildWorld(scene, track) {
   // Road + curbs + barriers + under-road skirt
   const asphalt = asphaltTextures(def.theme, def.edgeGlow, def.roadColor);
   const emissiveTex = roadEmissiveTexture(def.theme, def.edgeGlow);
-  const roadMat = new THREE.MeshStandardMaterial({
+  // Aggregate grain, tar seams and polished grooves are baked into the albedo;
+  // Lambert shading avoids multiple per-pixel PBR lookups across the road.
+  const roadMat = new THREE.MeshLambertMaterial({
     map: asphalt.map,
-    bumpMap: asphalt.bumpMap,
-    bumpScale: 0.05,
-    roughnessMap: asphalt.roughnessMap,
     emissiveMap: emissiveTex,
     emissive: emissiveTex ? 0xffffff : 0x000000,
     emissiveIntensity: emissiveTex ? 0.85 : 0,
-    roughness: def.theme === 'neon' ? 0.62 : 0.95,
-    metalness: def.theme === 'neon' ? 0.18 : 0.02,
   });
   const road = new THREE.Mesh(ribbonGeometry(track, off.negHalf, off.half, 0.06, 10), roadMat);
   road.receiveShadow = true;

@@ -10,14 +10,64 @@ const canvas = $('game-canvas');
 const minimap = $('minimap');
 const mctx = minimap.getContext('2d');
 
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1));
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+renderer.setPixelRatio(1); // Always native resolution: never upscale a blurry buffer.
 renderer.setSize(window.innerWidth, window.innerHeight, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.autoUpdate = false;
+
+// Full-resolution FXAA keeps edges crisp without 4x MSAA's fill-rate cost.
+const sceneRT = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, {
+  depthBuffer: true, stencilBuffer: false,
+});
+sceneRT.texture.colorSpace = THREE.SRGBColorSpace;
+const fxaaScene = new THREE.Scene();
+const fxaaCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+const fxaaMaterial = new THREE.ShaderMaterial({
+  uniforms: {
+    tDiffuse: { value: sceneRT.texture },
+    uInvSize: { value: new THREE.Vector2(1 / window.innerWidth, 1 / window.innerHeight) },
+  },
+  vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform vec2 uInvSize;
+    varying vec2 vUv;
+    float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+    void main() {
+      vec3 m = texture2D(tDiffuse, vUv).rgb;
+      vec3 nw = texture2D(tDiffuse, vUv + vec2(-1.0, -1.0) * uInvSize).rgb;
+      vec3 ne = texture2D(tDiffuse, vUv + vec2( 1.0, -1.0) * uInvSize).rgb;
+      vec3 sw = texture2D(tDiffuse, vUv + vec2(-1.0,  1.0) * uInvSize).rgb;
+      vec3 se = texture2D(tDiffuse, vUv + vec2( 1.0,  1.0) * uInvSize).rgb;
+      float lm = luma(m), lnw = luma(nw), lne = luma(ne), lsw = luma(sw), lse = luma(se);
+      float lo = min(lm, min(min(lnw, lne), min(lsw, lse)));
+      float hi = max(lm, max(max(lnw, lne), max(lsw, lse)));
+      if (hi - lo < max(0.0312, hi * 0.125)) { gl_FragColor = vec4(m, 1.0); return; }
+      vec2 dir = vec2((lsw + lse) - (lnw + lne), (lne + lse) - (lnw + lsw));
+      float reduce = max((lnw + lne + lsw + lse) * 0.25 * 0.125, 0.0078125);
+      float rcp = 1.0 / (min(abs(dir.x), abs(dir.y)) + reduce);
+      dir = clamp(dir * rcp, vec2(-8.0), vec2(8.0)) * uInvSize;
+      vec3 rgbA = 0.5 * (
+        texture2D(tDiffuse, vUv + dir * (1.0 / 3.0 - 0.5)).rgb +
+        texture2D(tDiffuse, vUv + dir * (2.0 / 3.0 - 0.5)).rgb
+      );
+      vec3 rgbB = rgbA * 0.5 + 0.25 * (
+        texture2D(tDiffuse, vUv + dir * -0.5).rgb +
+        texture2D(tDiffuse, vUv + dir *  0.5).rgb
+      );
+      gl_FragColor = vec4((luma(rgbB) < lo || luma(rgbB) > hi) ? rgbA : rgbB, 1.0);
+    }
+  `,
+  depthTest: false,
+  depthWrite: false,
+  toneMapped: false,
+});
+fxaaScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), fxaaMaterial));
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 2200);
@@ -603,9 +653,12 @@ $('t-pause').addEventListener('click', (e) => { e.preventDefault(); audio.click(
 
 window.addEventListener('resize', () => {
   updateRotateHint();
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, renderer.getPixelRatio()));
-  renderer.setSize(window.innerWidth, window.innerHeight, false);
-  camera.aspect = window.innerWidth / window.innerHeight;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  sceneRT.setSize(w, h);
+  fxaaMaterial.uniforms.uInvSize.value.set(1 / w, 1 / h);
+  camera.aspect = w / h;
   camera.updateProjectionMatrix();
 });
 
@@ -641,21 +694,38 @@ let smoothFps = 60;
 let slowSeconds = 0;
 let qualityReduced = false;
 let shadowsReduced = false;
+let frameCount = 0;
+let shadowInterval = 3;
 function frame(now) {
   const rawDt = Math.max(0.001, (now - last) / 1000);
   last = now;
   smoothFps = smoothFps * 0.9 + (1 / rawDt) * 0.1;
   game.fps = Math.round(smoothFps);
-  if (smoothFps < 24) slowSeconds += rawDt;
-  else if (smoothFps > 34) slowSeconds = 0;
-  if (!qualityReduced && slowSeconds > 3) {
-    renderer.setPixelRatio(0.8);
+  // Quality ladder never lowers resolution (no blurry upscaling) and only
+  // reacts during active racing, not while the menu showcase also renders.
+  if (game.phase !== 'racing' && game.phase !== 'countdown') {
+    slowSeconds = 0;
+  } else if (smoothFps < 50) slowSeconds += rawDt;
+  else if (smoothFps > 56) slowSeconds = 0;
+  if (!qualityReduced && slowSeconds > 2.5) {
+    // Stage 1: lighten shadow work; resolution stays native (never blurry).
+    const sun = game.world?.sun;
+    if (sun) {
+      sun.shadow.mapSize.set(512, 512);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+      renderer.shadowMap.needsUpdate = true;
+    }
+    shadowInterval = 5;
     qualityReduced = true;
     slowSeconds = 0;
-  } else if (qualityReduced && !shadowsReduced && slowSeconds > 5) {
+  } else if (qualityReduced && !shadowsReduced && slowSeconds > 4) {
     if (game.world?.sun) game.world.sun.castShadow = false;
     renderer.shadowMap.needsUpdate = true;
     shadowsReduced = true;
+  }
+  if (game.world?.sun?.castShadow && frameCount++ % shadowInterval === 0) {
+    renderer.shadowMap.needsUpdate = true;
   }
   let remaining = Math.min(0.25, rawDt);
   while (remaining > 0.0001) {
@@ -663,7 +733,14 @@ function frame(now) {
     game.step(step);
     remaining -= step;
   }
+  renderer.setRenderTarget(sceneRT);
   renderer.render(scene, camera);
+  game.lastRenderInfo = {
+    calls: renderer.info.render.calls,
+    triangles: renderer.info.render.triangles,
+  };
+  renderer.setRenderTarget(null);
+  renderer.render(fxaaScene, fxaaCamera);
   if (game.phase === 'menu') {
     showcase.update(Math.min(0.05, rawDt), activeTab);
     showcase.render(renderer, $('preview-stage').getBoundingClientRect());
