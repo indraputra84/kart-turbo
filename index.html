@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b1020">
 <meta name="mobile-web-app-capable" content="yes">
@@ -212,8 +213,8 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b1020; f
 <canvas id="game-canvas"></canvas>
 <div id="intro" class="overlay" role="button" tabindex="0" aria-label="Press any key or touch to start">
   <div class="intro-logo">TURBO <span>KART</span> 3D</div>
-  <div class="intro-prompt">Press any key / Touch to start</div>
-  <div class="intro-hint">Fullscreen · Landscape on mobile</div>
+  <div class="intro-prompt">Press any key / Touch to play</div>
+  <div class="intro-hint">Choose your track &amp; kart first · Fullscreen on mobile</div>
   <button id="intro-install" class="hidden" type="button">📲 Install app · no browser bars</button>
 </div>
 <div id="rotate-hint" class="hidden"><div class="rotate-icon">📱</div><div>Rotate your phone to landscape</div></div>
@@ -222,7 +223,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b1020; f
   <div id="menu-head" class="menu-head panel">
     <div>
       <div class="brand">TURBO <span>KART</span> 3D</div>
-      <div class="tagline">3 tracks · 6 karts · 6 animal racers · drift · items</div>
+      <div class="tagline">Step 1: pick a track &amp; kart · then hit RACE!</div>
     </div>
     <div class="head-right">
       <div id="garage-summary"></div>
@@ -261,7 +262,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b1020; f
 
 <div id="hud" class="overlay hidden">
   <div id="hud-topleft" class="hud-box">
-    <div><div class="stat-label">Position</div><div id="hud-pos" class="stat-value">3rd / 4</div></div>
+    <div><div class="stat-label">Position</div><div id="hud-pos" class="stat-value">3rd / 8</div></div>
     <div><div class="stat-label">Lap</div><div id="hud-lap" class="stat-value">1 / 3</div></div>
     <div><div class="stat-label">Time</div><div id="hud-time" class="stat-value">0:00.00</div></div>
   </div>

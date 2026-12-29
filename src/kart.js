@@ -26,11 +26,13 @@ function numberTexture(number, bg, fg) {
   return tex;
 }
 
-const rounded = (opts) => createRoundedBox({ segments: 1, ...opts });
+const rounded = (opts) => createRoundedBox({ segments: 2, ...opts });
 
 function mergeStaticParts(group, exclude = new Set()) {
   const parts = [];
-  group.traverse((o) => { if (o.isMesh && !exclude.has(o)) parts.push(o); });
+  group.traverse((o) => {
+    if (o.isMesh && !exclude.has(o) && !o.material?.transparent) parts.push(o);
+  });
   const byMaterial = new Map();
   for (const mesh of parts) {
     mesh.updateMatrix();
@@ -42,7 +44,12 @@ function mergeStaticParts(group, exclude = new Set()) {
   for (const [material, geos] of byMaterial) {
     const merged = mergeGeometries(geos, false);
     for (const g of geos) g.dispose();
-    if (merged) group.add(new THREE.Mesh(merged, material));
+    if (merged) {
+      const m = new THREE.Mesh(merged, material);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      group.add(m);
+    }
   }
 }
 
@@ -128,20 +135,45 @@ function buildAnimalDriver(driver, suitMat, darkMat, accentMat, visorMat) {
   torso.position.set(0, 1.16, -0.35);
   torso.rotation.x = -0.18;
   torso.castShadow = true;
+  torso.receiveShadow = true;
   group.add(torso);
 
-  const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.075, 6, 14), accentMat);
+  // Racing suit chest stripe, harness straps and shoulder pads.
+  const chestStripe = rounded({ width: 0.16, height: 0.5, depth: 0.03, radius: 0.015, material: accentMat });
+  chestStripe.position.set(0, 1.18, -0.11);
+  chestStripe.rotation.x = -0.18;
+  group.add(chestStripe);
+  for (const side of [-1, 1]) {
+    const strap = rounded({ width: 0.065, height: 0.5, depth: 0.03, radius: 0.015, material: darkMat });
+    strap.position.set(side * 0.17, 1.19, -0.12);
+    strap.rotation.z = side * 0.16;
+    strap.rotation.x = -0.18;
+    group.add(strap);
+    const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 10), suitMat);
+    shoulder.scale.set(1.1, 0.8, 1.0);
+    shoulder.position.set(side * 0.34, 1.36, -0.34);
+    shoulder.castShadow = true;
+    group.add(shoulder);
+  }
+
+  const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.075, 10, 24), accentMat);
   scarf.rotation.x = Math.PI / 2;
   scarf.position.set(0, 1.38, -0.3);
+  scarf.castShadow = true;
   group.add(scarf);
 
   for (const side of [-1, 1]) {
     const arm = rounded({ width: 0.16, height: 0.16, depth: 0.55, radius: 0.06, material: suitMat });
     arm.position.set(side * 0.34, 1.14, 0.15);
     arm.rotation.y = side * -0.35;
+    arm.castShadow = true;
     group.add(arm);
-    const paw = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), furMat);
+    const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.022, 8, 14), accentMat);
+    cuff.position.set(side * 0.27, 1.13, 0.32);
+    group.add(cuff);
+    const paw = new THREE.Mesh(new THREE.SphereGeometry(0.1, 16, 12), furMat);
     paw.position.set(side * 0.27, 1.13, 0.38);
+    paw.castShadow = true;
     group.add(paw);
   }
 
@@ -149,38 +181,44 @@ function buildAnimalDriver(driver, suitMat, darkMat, accentMat, visorMat) {
   head.position.set(0, 1.64, -0.22);
   group.add(head);
 
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.36, 16, 12), furMat);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.36, 24, 18), furMat);
   skull.castShadow = true;
+  skull.receiveShadow = true;
   head.add(skull);
 
   const addEye = (x, y, z, size = 0.055) => {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(size, 10, 8), eyeMat);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(size, 16, 12), eyeMat);
     eye.position.set(x, y, z);
     head.add(eye);
-    const glint = new THREE.Mesh(new THREE.SphereGeometry(size * 0.34, 6, 6), shineMat);
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(size * 0.34, 8, 8), shineMat);
     glint.position.set(x - size * 0.22, y + size * 0.28, z + size * 0.82);
     head.add(glint);
+    const brow = rounded({ width: 0.1, height: 0.02, depth: 0.025, radius: 0.01, material: furMat });
+    brow.position.set(x, y + size * 1.65, z - 0.02);
+    brow.rotation.z = -Math.sign(x) * 0.18;
+    head.add(brow);
   };
   const addMuzzle = (scale = [1.25, 0.8, 0.9], pos = [0, -0.1, 0.29]) => {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 10), muzzleMat);
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.15, 18, 14), muzzleMat);
     m.scale.set(...scale);
     m.position.set(...pos);
+    m.castShadow = true;
     head.add(m);
   };
   const addNose = (y = -0.05, z = 0.43, r = 0.045) => {
-    const n = new THREE.Mesh(new THREE.SphereGeometry(r, 8, 6), noseMat);
+    const n = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), noseMat);
     n.position.set(0, y, z);
     head.add(n);
   };
   const addPointEars = (width, height, spread, tilt, innerColor) => {
     for (const side of [-1, 1]) {
-      const outer = new THREE.Mesh(new THREE.ConeGeometry(width, height, 4), furMat);
+      const outer = new THREE.Mesh(new THREE.ConeGeometry(width, height, 14, 3), furMat);
       outer.position.set(side * spread, 0.28 + height * 0.42, -0.02);
       outer.rotation.z = side * -tilt;
       outer.rotation.y = Math.PI / 4;
       outer.castShadow = true;
       head.add(outer);
-      const inner = new THREE.Mesh(new THREE.ConeGeometry(width * 0.56, height * 0.66, 4), innerColor);
+      const inner = new THREE.Mesh(new THREE.ConeGeometry(width * 0.56, height * 0.66, 12, 2), innerColor);
       inner.position.set(side * spread, 0.28 + height * 0.4, 0.05);
       inner.rotation.z = side * -tilt;
       inner.rotation.y = Math.PI / 4;
@@ -295,30 +333,37 @@ function buildAnimalDriver(driver, suitMat, darkMat, accentMat, visorMat) {
   }
 
   // Racing goggles resting on the forehead so the face stays visible.
-  const band = new THREE.Mesh(new THREE.TorusGeometry(0.355, 0.035, 6, 16), darkMat);
+  const band = new THREE.Mesh(new THREE.TorusGeometry(0.355, 0.035, 10, 28), darkMat);
   band.rotation.x = Math.PI / 2;
   band.position.y = 0.2;
   head.add(band);
   for (const side of [-1, 1]) {
-    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.05, 10), visorMat);
+    const frame = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.018, 8, 18), darkMat);
+    frame.position.set(side * 0.14, 0.22, 0.315);
+    head.add(frame);
+    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.05, 18), visorMat);
     lens.rotation.x = Math.PI / 2;
     lens.position.set(side * 0.14, 0.22, 0.31);
     head.add(lens);
+    const buckle = rounded({ width: 0.045, height: 0.05, depth: 0.03, radius: 0.008, material: accentMat });
+    buckle.position.set(side * 0.33, 0.2, 0.13);
+    head.add(buckle);
   }
 
   // Tail (visible from the chase camera)
   if (driver.id === 'cat' || driver.id === 'fox') {
-    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.62, 8), furMat);
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.62, 14, 4), furMat);
     tail.rotation.x = -0.9;
     tail.position.set(0.15, 1.0, -0.9);
+    tail.castShadow = true;
     group.add(tail);
     if (driver.id === 'fox') {
-      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), muzzleMat);
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.09, 14, 10), muzzleMat);
       tip.position.set(0.15, 1.24, -1.15);
       group.add(tip);
     }
   } else if (driver.id === 'bunny' || driver.id === 'panda') {
-    const tail = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8),
+    const tail = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 10),
       driver.id === 'panda' ? innerMat : muzzleMat);
     tail.position.set(0, 1.06, -0.78);
     group.add(tail);
@@ -327,7 +372,7 @@ function buildAnimalDriver(driver, suitMat, darkMat, accentMat, visorMat) {
   return group;
 }
 
-export function createKart({ kart = KARTS[0], driver = DRIVERS[0], number = 1 } = {}) {
+export function createKart({ kart = KARTS[0], driver = DRIVERS[0], number = 1, isPlayer = false } = {}) {
   const spec = STYLES[kart.style] || STYLES.classic;
   const root = new THREE.Group();
   const body = new THREE.Group();
@@ -341,7 +386,10 @@ export function createKart({ kart = KARTS[0], driver = DRIVERS[0], number = 1 } 
   const seatMat = createMaterial(MaterialPreset.LEATHER, { color: 0x22242c });
   const suitMat = createMaterial(MaterialPreset.CLOTH, { color: driver.accent });
   const visorMat = createMaterial(MaterialPreset.GLASS, { color: 0x16c5e8, metalness: 0.2, roughness: 0.1, clearcoat: 1 });
-  const lampMat = createMaterial(MaterialPreset.EMISSIVE, { color: 0xfff5c0, emissive: 0xfff5c0, emissiveIntensity: 1.4 });
+  const lampMat = createMaterial(MaterialPreset.EMISSIVE, { color: 0xfff5c0, emissive: 0xfff5c0, emissiveIntensity: 1.8 });
+  const tailMat = createMaterial(MaterialPreset.EMISSIVE, { color: 0xff2b2b, emissive: 0xff2b2b, emissiveIntensity: 1.6 });
+  const carbonMat = createMaterial(MaterialPreset.GUNMETAL, { color: 0x141922, roughness: 0.36, metalness: 0.65 });
+  const chromeMat = createMaterial(MaterialPreset.METAL, { color: 0xeef4ff, roughness: 0.18 });
   const glowMat = new THREE.MeshBasicMaterial({ color: kart.trim, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
   const flameMat = new THREE.MeshBasicMaterial({ color: 0x4dd2ff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
 
@@ -349,13 +397,13 @@ export function createKart({ kart = KARTS[0], driver = DRIVERS[0], number = 1 } 
   const decalMat = new THREE.MeshStandardMaterial({ map: numberTexture(number, hex, '#ffffff'), roughness: 0.4 });
 
   // Main chassis
-  const chassis = rounded({ width: spec.bodyW, height: spec.bodyH, depth: spec.bodyD, radius: 0.14, material: paintMat });
+  const chassis = rounded({ width: spec.bodyW, height: spec.bodyH, depth: spec.bodyD, radius: 0.14, segments: 3, material: paintMat });
   chassis.position.set(0, spec.bodyY, 0);
   chassis.castShadow = true;
   body.add(chassis);
 
   // Tapered nose
-  const nose = rounded({ width: spec.noseW, height: spec.noseH, depth: spec.noseD, radius: 0.1, material: paintMat });
+  const nose = rounded({ width: spec.noseW, height: spec.noseH, depth: spec.noseD, radius: 0.1, segments: 3, material: paintMat });
   nose.position.set(0, spec.noseY, spec.noseZ);
   nose.castShadow = true;
   body.add(nose);
@@ -393,10 +441,54 @@ export function createKart({ kart = KARTS[0], driver = DRIVERS[0], number = 1 } 
   body.add(rearBumper);
 
   for (const side of [-1, 1]) {
-    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), lampMat);
+    const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.03, 10, 20), chromeMat);
+    bezel.position.set(side * Math.min(0.58, spec.bodyW * 0.36), spec.bodyY + 0.08, spec.frontBumperZ + 0.06);
+    body.add(bezel);
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.13, 18, 14), lampMat);
     lamp.position.set(side * Math.min(0.58, spec.bodyW * 0.36), spec.bodyY + 0.08, spec.frontBumperZ);
     body.add(lamp);
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.09, 0.06), tailMat);
+    tail.position.set(side * Math.min(0.52, spec.bodyW * 0.34), spec.bodyY + 0.14, spec.rearBumperZ - 0.13);
+    body.add(tail);
+    // Aerodynamic side skirts and wheel-arch flares.
+    const skirt = rounded({ width: 0.12, height: 0.12, depth: spec.bodyD * 0.68, radius: 0.04, material: carbonMat });
+    skirt.position.set(side * (spec.bodyW * 0.5 + 0.06), 0.32, -0.05);
+    body.add(skirt);
+    for (const z of [spec.frontZ, spec.rearZ]) {
+      const flare = new THREE.Mesh(new THREE.TorusGeometry(spec.wheelR + 0.07, 0.065, 8, 20, Math.PI), paintMat);
+      flare.rotation.y = Math.PI / 2;
+      flare.position.set(side * (spec.wheelX - 0.02), spec.wheelR, z);
+      body.add(flare);
+    }
+    // Wing mirrors on stalks.
+    const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.28, 8), carbonMat);
+    stalk.position.set(side * (spec.bodyW * 0.55), spec.bodyY + 0.32, 0.62);
+    stalk.rotation.z = side * -0.7;
+    body.add(stalk);
+    const mirror = rounded({ width: 0.2, height: 0.11, depth: 0.07, radius: 0.03, material: chromeMat });
+    mirror.position.set(side * (spec.bodyW * 0.55 + 0.16), spec.bodyY + 0.42, 0.62);
+    body.add(mirror);
   }
+  // Front splitter, radiator grille and rear diffuser fins.
+  const splitter = rounded({ width: spec.bumperW * 0.94, height: 0.06, depth: 0.42, radius: 0.02, material: carbonMat });
+  splitter.position.set(0, 0.25, spec.frontBumperZ + 0.14);
+  body.add(splitter);
+  const grille = rounded({ width: spec.noseW * 0.52, height: 0.16, depth: 0.06, radius: 0.02, material: darkMat });
+  grille.position.set(0, spec.noseY - 0.02, spec.noseZ + spec.noseD * 0.5 + 0.01);
+  body.add(grille);
+  for (const x of [-0.45, -0.15, 0.15, 0.45]) {
+    const fin = rounded({ width: 0.045, height: 0.2, depth: 0.36, radius: 0.01, material: carbonMat });
+    fin.position.set(x, 0.28, spec.rearBumperZ - 0.12);
+    body.add(fin);
+  }
+  // Cockpit dashboard and roll hoop behind the driver.
+  const dash = rounded({ width: 0.7, height: 0.18, depth: 0.22, radius: 0.05, material: darkMat });
+  dash.position.set(0, spec.seatY + 0.18, 0.56);
+  body.add(dash);
+  const rollHoop = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.055, 10, 24, Math.PI), darkMat);
+  rollHoop.position.set(0, spec.seatY + 0.48, spec.seatZ - 0.36);
+  rollHoop.castShadow = true;
+  body.add(rollHoop);
 
   // Style-specific silhouettes
   if (kart.style === 'formula') {
@@ -481,6 +573,8 @@ export function createKart({ kart = KARTS[0], driver = DRIVERS[0], number = 1 } 
   body.add(seat);
 
   const driverGroup = buildAnimalDriver(driver, suitMat, darkMat, trimMat, visorMat);
+  // Merge the character by material; the whole driver group still leans/turns with steering.
+  mergeStaticParts(driverGroup);
   driverGroup.position.y = spec.driverY;
   body.add(driverGroup);
 
@@ -505,11 +599,20 @@ export function createKart({ kart = KARTS[0], driver = DRIVERS[0], number = 1 } 
   wing.castShadow = true;
   body.add(wing);
 
-  // Wheels
+  // Wheels: high-segment tyres, tread grooves, 5-spoke rims, hubs and brake discs.
   const wheels = [];
-  const tireGeo = new THREE.CylinderGeometry(spec.wheelR, spec.wheelR, spec.wheelW, 14);
-  const rimGeo = new THREE.CylinderGeometry(spec.wheelR * 0.59, spec.wheelR * 0.59, spec.wheelW + 0.02, 10);
-  const spokeGeo = new THREE.BoxGeometry(spec.wheelW * 1.1, 0.06, 0.1);
+  const tireGeo = new THREE.CylinderGeometry(spec.wheelR, spec.wheelR, spec.wheelW, 28);
+  const sidewallGeo = new THREE.TorusGeometry(spec.wheelR * 0.84, spec.wheelW * 0.42, 10, 28);
+  const treadGeo = new THREE.TorusGeometry(spec.wheelR * 0.985, 0.022, 6, 28);
+  const rimGeo = new THREE.CylinderGeometry(spec.wheelR * 0.57, spec.wheelR * 0.57, spec.wheelW + 0.03, 24);
+  const hubGeo = new THREE.CylinderGeometry(spec.wheelR * 0.18, spec.wheelR * 0.18, spec.wheelW + 0.08, 14);
+  const spokeGeo = new THREE.BoxGeometry(spec.wheelW * 1.08, 0.055, 0.1);
+  const discGeo = new THREE.CylinderGeometry(spec.wheelR * 0.46, spec.wheelR * 0.46, 0.045, 20);
+  const lugGeo = new THREE.SphereGeometry(0.022, 8, 6);
+  const caliperGeo = rounded({ width: 0.09, height: 0.16, depth: 0.12, radius: 0.025, material: trimMat }).geometry;
+  sidewallGeo.rotateY(Math.PI / 2);
+  treadGeo.rotateY(Math.PI / 2);
+  discGeo.rotateZ(Math.PI / 2);
   for (const z of [spec.frontZ, spec.rearZ]) {
     for (const side of [-1, 1]) {
       const pivot = new THREE.Group();
@@ -518,25 +621,49 @@ export function createKart({ kart = KARTS[0], driver = DRIVERS[0], number = 1 } 
       pivot.add(spin);
       const tire = new THREE.Mesh(tireGeo, rubberMat);
       tire.rotation.z = Math.PI / 2;
-      tire.castShadow = true;
       spin.add(tire);
+      for (const offset of [-spec.wheelW * 0.32, spec.wheelW * 0.32]) {
+        const groove = new THREE.Mesh(treadGeo, rubberMat);
+        groove.position.x = offset;
+        spin.add(groove);
+      }
+      const sidewall = new THREE.Mesh(sidewallGeo, rubberMat);
+      sidewall.position.x = side * spec.wheelW * 0.32;
+      sidewall.scale.set(1, 0.35, 0.35);
+      spin.add(sidewall);
       const rim = new THREE.Mesh(rimGeo, rimMat);
       rim.rotation.z = Math.PI / 2;
       spin.add(rim);
-      const spoke = new THREE.Mesh(spokeGeo, paintMat);
-      spoke.position.x = side * (spec.wheelW * 0.55);
-      spin.add(spoke);
-      const spoke2 = spoke.clone();
-      spoke2.rotation.x = Math.PI / 2;
-      spin.add(spoke2);
+      const hub = new THREE.Mesh(hubGeo, chromeMat);
+      hub.rotation.z = Math.PI / 2;
+      spin.add(hub);
+      for (let i = 0; i < 5; i += 1) {
+        const a = (i / 5) * Math.PI * 2;
+        const spoke = new THREE.Mesh(spokeGeo, paintMat);
+        spoke.position.set(side * (spec.wheelW * 0.54), Math.cos(a) * spec.wheelR * 0.28, Math.sin(a) * spec.wheelR * 0.28);
+        spoke.rotation.x = a;
+        spin.add(spoke);
+        const lug = new THREE.Mesh(lugGeo, chromeMat);
+        lug.position.set(side * (spec.wheelW * 0.57), Math.cos(a) * spec.wheelR * 0.13, Math.sin(a) * spec.wheelR * 0.13);
+        spin.add(lug);
+      }
+      const disc = new THREE.Mesh(discGeo, chromeMat);
+      disc.position.x = -side * (spec.wheelW * 0.2);
+      spin.add(disc);
+      // One merged mesh per material keeps the detailed wheel at 4 draw calls.
+      mergeStaticParts(spin);
+      const caliper = new THREE.Mesh(caliperGeo, darkMat);
+      caliper.position.set(-side * (spec.wheelW * 0.2), spec.wheelR * 0.32, 0);
+      caliper.castShadow = true;
+      pivot.add(caliper);
       root.add(pivot);
       wheels.push({ pivot, spin, front: z > 0 });
     }
   }
 
   // Exhaust + boost flames
-  const exhaustGeo = new THREE.CylinderGeometry(0.14, 0.18, 0.38, 8);
-  const flameGeo = new THREE.ConeGeometry(0.17, 1.05, 8);
+  const exhaustGeo = new THREE.CylinderGeometry(0.14, 0.18, 0.38, 16);
+  const flameGeo = new THREE.ConeGeometry(0.17, 1.05, 14);
   const flames = [];
   for (const side of [-1, 1]) {
     const pipe = new THREE.Mesh(exhaustGeo, darkMat);
@@ -560,13 +687,32 @@ export function createKart({ kart = KARTS[0], driver = DRIVERS[0], number = 1 } 
   aura.visible = false;
   root.add(aura);
 
-  const shadow = createContactShadow({ radius: 1.9, opacity: 0.45 });
-  shadow.rotation.x = -Math.PI / 2;
-  shadow.position.y = 0.04;
+  const shadow = createContactShadow({ radius: 2.0, opacity: 0.52, resolution: 128 });
+  shadow.position.y = 0.035;
   root.add(shadow);
 
+  // Player-only headlight beam and underbody light: accents the kart without
+  // multiplying shadow-casting lights for all eight racers.
+  if (isPlayer) {
+    const spot = new THREE.SpotLight(0xfff3d4, 2.6, 34, Math.PI / 5.2, 0.6, 1.3);
+    spot.position.set(0, spec.bodyY + 0.2, spec.frontBumperZ);
+    spot.target.position.set(0, 0.1, spec.frontBumperZ + 12);
+    spot.castShadow = false;
+    body.add(spot, spot.target);
+    const underglow = new THREE.PointLight(kart.trim, 0.8, 6, 1.8);
+    underglow.position.set(0, 0.28, 0);
+    underglow.castShadow = false;
+    root.add(underglow);
+  }
+
   const exclude = new Set(flames);
-  driverGroup.traverse((o) => { if (o.isMesh) exclude.add(o); });
+  driverGroup.traverse((o) => {
+    if (o.isMesh) {
+      exclude.add(o);
+      o.castShadow = true;
+      o.receiveShadow = true;
+    }
+  });
   mergeStaticParts(body, exclude);
   // Shield bubble & machine-gun barrels (toggle via racer state).
   const shield = new THREE.Mesh(

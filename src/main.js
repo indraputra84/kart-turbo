@@ -10,13 +10,14 @@ const canvas = $('game-canvas');
 const minimap = $('minimap');
 const mctx = minimap.getContext('2d');
 
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1));
 renderer.setSize(window.innerWidth, window.innerHeight, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
-renderer.shadowMap.enabled = false;
+renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 2200);
@@ -35,7 +36,7 @@ function formatTime(seconds) {
 }
 
 function ordinal(n) {
-  return ['1st', '2nd', '3rd', '4th'][n - 1] || `${n}th`;
+  return ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'][n - 1] || `${n}th`;
 }
 
 function drawMinimap(data) {
@@ -429,7 +430,8 @@ function dismissIntro() {
   audio.unlock();
   audio.click();
   introEl.classList.add('hidden');
-  game.startRace();
+  // Land on the map / kart selection screen first; #start launches the race.
+  game.showMenu();
 }
 introEl.addEventListener('pointerdown', (e) => { e.preventDefault(); dismissIntro(); });
 introEl.addEventListener('click', dismissIntro);
@@ -623,19 +625,22 @@ let last = performance.now();
 let smoothFps = 60;
 let slowSeconds = 0;
 let qualityReduced = false;
+let shadowsReduced = false;
 function frame(now) {
   const rawDt = Math.max(0.001, (now - last) / 1000);
   last = now;
   smoothFps = smoothFps * 0.9 + (1 / rawDt) * 0.1;
   game.fps = Math.round(smoothFps);
-  if (!qualityReduced && smoothFps < 32) {
-    slowSeconds += rawDt;
-    if (slowSeconds > 2.5) {
-      renderer.setPixelRatio(0.8);
-      qualityReduced = true;
-    }
-  } else if (smoothFps > 45) {
+  if (smoothFps < 24) slowSeconds += rawDt;
+  else if (smoothFps > 34) slowSeconds = 0;
+  if (!qualityReduced && slowSeconds > 3) {
+    renderer.setPixelRatio(0.8);
+    qualityReduced = true;
     slowSeconds = 0;
+  } else if (qualityReduced && !shadowsReduced && slowSeconds > 5) {
+    if (game.world?.sun) game.world.sun.castShadow = false;
+    renderer.shadowMap.needsUpdate = true;
+    shadowsReduced = true;
   }
   let remaining = Math.min(0.25, rawDt);
   while (remaining > 0.0001) {

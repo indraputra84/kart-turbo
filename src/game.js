@@ -34,6 +34,51 @@ export const TUNING_SCHEMA = {
     Turbo: { maxSpeed: 56, acceleration: 44, steering: 2.4, grip: 6.4, driftChargeRate: 1.3, aiSkill: 1.02 },
   },
 };
+function skidMarkTexture() {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  const cross = ctx.createLinearGradient(0, 0, 64, 0);
+  cross.addColorStop(0, 'rgba(8,9,12,0)');
+  cross.addColorStop(0.18, 'rgba(8,9,12,0.85)');
+  cross.addColorStop(0.5, 'rgba(14,15,18,0.95)');
+  cross.addColorStop(0.82, 'rgba(8,9,12,0.85)');
+  cross.addColorStop(1, 'rgba(8,9,12,0)');
+  ctx.fillStyle = cross;
+  ctx.fillRect(0, 0, 64, 128);
+  // Rubber striations along the tyre footprint.
+  for (let i = 0; i < 70; i += 1) {
+    ctx.fillStyle = `rgba(0,0,0,${Math.random() * 0.28})`;
+    ctx.fillRect(8 + Math.random() * 48, Math.random() * 128, 1 + Math.random() * 2, 4 + Math.random() * 22);
+  }
+  ctx.globalCompositeOperation = 'destination-in';
+  const along = ctx.createLinearGradient(0, 0, 0, 128);
+  along.addColorStop(0, 'rgba(0,0,0,0.15)');
+  along.addColorStop(0.15, 'rgba(0,0,0,1)');
+  along.addColorStop(0.85, 'rgba(0,0,0,1)');
+  along.addColorStop(1, 'rgba(0,0,0,0.15)');
+  ctx.fillStyle = along;
+  ctx.fillRect(0, 0, 64, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.anisotropy = 8;
+  return tex;
+}
+
+function smokePuffTexture() {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 31);
+  g.addColorStop(0, 'rgba(255,255,255,0.85)');
+  g.addColorStop(0.45, 'rgba(255,255,255,0.42)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+
 const colorForProjectile = (type) => ({
   shell: 0x3ddc84, banana: 0xffe066, bullet: 0xffd84a, fireRing: 0xff6b1a,
   rocket: 0xff4b6e, tnt: 0xff7a1a,
@@ -53,9 +98,13 @@ const ITEM_META = {
 };
 const RACERS = [
   { id: 'player-1', isPlayer: true, number: 1 },
-  { id: 'ai-1', name: 'Ember', kartId: 'comet', driverId: 'fox', isPlayer: false, lane: -3.2, phase: 0.4, skill: 0.98 },
-  { id: 'ai-2', name: 'Bao', kartId: 'hopper', driverId: 'panda', isPlayer: false, lane: 3.0, phase: 2.1, skill: 0.93 },
-  { id: 'ai-3', name: 'Pip', kartId: 'zip', driverId: 'bunny', isPlayer: false, lane: -0.4, phase: 4.0, skill: 0.89 },
+  { id: 'ai-1', name: 'Ember', kartId: 'comet', driverId: 'fox', isPlayer: false, number: 2, lane: -9, phase: 0.4, skill: 0.98 },
+  { id: 'ai-2', name: 'Bao', kartId: 'hopper', driverId: 'panda', isPlayer: false, number: 3, lane: 9, phase: 2.1, skill: 0.94 },
+  { id: 'ai-3', name: 'Pip', kartId: 'zip', driverId: 'bunny', isPlayer: false, number: 4, lane: -4.5, phase: 4.0, skill: 0.91 },
+  { id: 'ai-4', name: 'Ribbit', kartId: 'crusher', driverId: 'frog', isPlayer: false, number: 5, lane: 4.5, phase: 1.3, skill: 0.88 },
+  { id: 'ai-5', name: 'Chilly', kartId: 'nova', driverId: 'penguin', isPlayer: false, number: 6, lane: 0, phase: 3.2, skill: 0.86 },
+  { id: 'ai-6', name: 'Mochi', kartId: 'rocket', driverId: 'cat', isPlayer: false, number: 7, lane: -11, phase: 5.1, skill: 0.83 },
+  { id: 'ai-7', name: 'Miso', kartId: 'nova', driverId: 'cat', isPlayer: false, number: 8, lane: 11, phase: 2.7, skill: 0.80 },
 ];
 
 export function computeDriftBoost(charge) {
@@ -105,7 +154,7 @@ function formatTime(seconds) {
 }
 
 function ordinal(n) {
-  return ['1st', '2nd', '3rd', '4th'][n - 1] || `${n}th`;
+  return ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'][n - 1] || `${n}th`;
 }
 
 export class KartGame {
@@ -161,6 +210,66 @@ export class KartGame {
     this.particleDummy = new THREE.Object3D();
     this.particleColor = new THREE.Color();
     this.scene.add(this.particleMesh);
+
+    // Persistent dark rubber marks from drifting rear tyres (ring buffer with per-instance fade).
+    this.maxSkids = 640;
+    const skidGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    skidGeo.setAttribute('aOpacity', new THREE.InstancedBufferAttribute(new Float32Array(this.maxSkids), 1));
+    const skidMat = new THREE.MeshBasicMaterial({
+      map: skidMarkTexture(), transparent: true, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
+    });
+    skidMat.onBeforeCompile = (shader) => {
+      shader.vertexShader = 'attribute float aOpacity;\nvarying float vSkidOpacity;\n'
+        + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkidOpacity = aOpacity;');
+      shader.fragmentShader = 'varying float vSkidOpacity;\n'
+        + shader.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.a *= vSkidOpacity;');
+    };
+    this.skidMesh = new THREE.InstancedMesh(skidGeo, skidMat, this.maxSkids);
+    this.skidMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.skidMesh.frustumCulled = false;
+    this.skidMesh.count = 0;
+    this.skidDummy = new THREE.Object3D();
+    this.skids = Array.from({ length: this.maxSkids }, () => ({
+      life: 0, maxLife: 14, x: 0, y: 0, z: 0, yaw: 0,
+    }));
+    this.skidCursor = 0;
+    this.scene.add(this.skidMesh);
+
+    // Expanding tyre smoke puffs, driven by a lightweight point-sprite shader.
+    this.maxSmoke = 420;
+    this.smoke = [];
+    const smokeGeo = new THREE.BufferGeometry();
+    smokeGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.maxSmoke * 3), 3));
+    smokeGeo.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(this.maxSmoke), 1));
+    smokeGeo.setAttribute('aAlpha', new THREE.BufferAttribute(new Float32Array(this.maxSmoke), 1));
+    smokeGeo.setDrawRange(0, 0);
+    const smokeMat = new THREE.ShaderMaterial({
+      uniforms: { uTex: { value: smokePuffTexture() }, uColor: { value: new THREE.Color(0xd9dee8) } },
+      vertexShader: `
+        attribute float aSize;
+        attribute float aAlpha;
+        varying float vAlpha;
+        void main() {
+          vAlpha = aAlpha;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_PointSize = aSize * (340.0 / max(1.0, -mv.z));
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: `
+        uniform sampler2D uTex;
+        uniform vec3 uColor;
+        varying float vAlpha;
+        void main() {
+          vec4 t = texture2D(uTex, gl_PointCoord);
+          gl_FragColor = vec4(uColor, t.a * vAlpha);
+        }`,
+      transparent: true,
+      depthWrite: false,
+    });
+    this.smokePoints = new THREE.Points(smokeGeo, smokeMat);
+    this.smokePoints.frustumCulled = false;
+    this.scene.add(this.smokePoints);
 
     this.shellGeo = new THREE.SphereGeometry(0.55, 10, 8);
     this.shellMat = new THREE.MeshStandardMaterial({ color: 0x2dd472, emissive: 0x0e6b35, emissiveIntensity: 0.6, roughness: 0.4 });
@@ -240,7 +349,7 @@ export class KartGame {
     const player = this.racers[0];
     if (player) {
       this.scene.remove(player.kart.root);
-      player.kart = createKart({ kart, driver, number: 1 });
+      player.kart = createKart({ kart, driver, number: 1, isPlayer: true });
       player.name = driver.name;
       player.kartSpec = kart;
       player.driverSpec = driver;
@@ -268,11 +377,14 @@ export class KartGame {
 
   clearScene() {
     for (let i = this.scene.children.length - 1; i >= 0; i -= 1) {
-      if (this.scene.children[i] !== this.particleMesh && this.scene.children[i] !== this.lockMarker) this.scene.remove(this.scene.children[i]);
+      const child = this.scene.children[i];
+      if (child !== this.particleMesh && child !== this.lockMarker
+        && child !== this.skidMesh && child !== this.smokePoints) this.scene.remove(child);
     }
     this.projectiles = [];
     this.particles.length = 0;
     this.particleMesh.count = 0;
+    this.clearParticles();
   }
 
   loadTrack(trackId) {
@@ -286,7 +398,7 @@ export class KartGame {
     this.racers = RACERS.map((cfg, idx) => {
       const kartSpec = cfg.isPlayer ? getKart(this.selectedKartId) : getKart(cfg.kartId);
       const driverSpec = cfg.isPlayer ? getDriver(this.selectedDriverId) : getDriver(cfg.driverId);
-      const kart = createKart({ kart: kartSpec, driver: driverSpec, number: cfg.number });
+      const kart = createKart({ kart: kartSpec, driver: driverSpec, number: cfg.number, isPlayer: cfg.isPlayer });
       this.scene.add(kart.root);
       return {
         ...cfg,
@@ -314,13 +426,14 @@ export class KartGame {
 
   placeAtGrid() {
     const startS = this.track.length;
+    let aiIndex = 0;
     for (let i = 0; i < this.racers.length; i += 1) {
       const r = this.racers[i];
       // Player starts 3rd so there is immediate overtaking action.
-      const gridSlot = r.isPlayer ? 2 : i < 2 ? i : 3;
-      const s = startS - 6 - gridSlot * 5.4;
+      const gridSlot = r.isPlayer ? 2 : (aiIndex++ < 2 ? aiIndex - 1 : aiIndex);
+      const s = startS - 6 - gridSlot * 6.2;
       const frame = this.track.sampleAt(s);
-      const lateral = (gridSlot % 2 === 0 ? -1 : 1) * 3.0;
+      const lateral = (gridSlot % 2 === 0 ? -1 : 1) * this.track.width * 0.16;
       r.x = frame.center.x + frame.right.x * lateral;
       r.y = frame.center.y;
       r.z = frame.center.z + frame.right.z * lateral;
@@ -344,7 +457,7 @@ export class KartGame {
       r.s = s % this.track.length;
       r.hint = Math.floor((r.s / this.track.length) * this.track.count);
       r.checkpoint = false;
-      r.totalProgress = -6 - gridSlot * 5.4;
+      r.totalProgress = -6 - gridSlot * 6.2;
       r.lapStartTime = 0;
       r.bestLap = Infinity;
       r.finished = false;
@@ -435,6 +548,11 @@ export class KartGame {
   clearParticles() {
     this.particles.length = 0;
     this.particleMesh.count = 0;
+    this.smoke.length = 0;
+    this.smokePoints.geometry.setDrawRange(0, 0);
+    for (const s of this.skids) s.life = 0;
+    this.skidMesh.count = 0;
+    this.skidCursor = 0;
   }
 
   sendAction(action, payload = null) {
@@ -463,7 +581,7 @@ export class KartGame {
   step(dt) {
     this.elapsed += dt;
     this.tick += 1;
-    this.world.update(dt, this.elapsed);
+    this.world.update(dt, this.elapsed, this.racers[0]);
 
     if (this.toastTimer > 0) {
       this.toastTimer -= dt;
@@ -573,6 +691,7 @@ export class KartGame {
         this.audio.tone(520, 0.1, { type: 'sine', gain: 0.08 });
       }
       this.emitSpark(r, dt);
+      this.emitDriftEffects(r, dt);
     } else if (r.drifting) {
       const reward = computeDriftBoost(r.driftCharge);
       if (reward.tier > 0 && !spun) {
@@ -704,7 +823,7 @@ export class KartGame {
     const track = this.track;
     const lookahead = 11 + Math.abs(r.speed) * 0.28;
     const targetFrame = track.sampleAt(r.s + lookahead);
-    const weave = Math.sin(this.elapsed * 0.9 + r.phase) * 1.4;
+    const weave = Math.sin(this.elapsed * 0.9 + r.phase) * Math.min(2.4, track.width * 0.07);
     const targetX = targetFrame.center.x + targetFrame.right.x * (r.lane + weave);
     const targetZ = targetFrame.center.z + targetFrame.right.z * (r.lane + weave);
     const desiredYaw = Math.atan2(targetX - r.x, targetZ - r.z);
@@ -1127,6 +1246,98 @@ export class KartGame {
     );
   }
 
+  addSkid(x, y, z, yaw) {
+    const s = this.skids[this.skidCursor];
+    this.skidCursor = (this.skidCursor + 1) % this.maxSkids;
+    s.x = x; s.y = y; s.z = z; s.yaw = yaw;
+    s.life = s.maxLife = 14;
+  }
+
+  spawnSmoke(x, y, z, vx, vy, vz, tier = 0) {
+    if (this.smoke.length >= this.maxSmoke) this.smoke.shift();
+    this.smoke.push({
+      x, y, z, vx, vy, vz,
+      life: 0, maxLife: tier ? 1.15 : 0.85,
+      size: 0.65 + Math.random() * 0.35,
+    });
+  }
+
+  /** Rear-tyre rubber deposits and billowing smoke while a kart drifts. */
+  emitDriftEffects(r, dt) {
+    if (Math.random() > dt * 30) return;
+    const fx = Math.sin(r.yaw);
+    const fz = Math.cos(r.yaw);
+    const rx = -Math.cos(r.yaw);
+    const rz = Math.sin(r.yaw);
+    const tier = r.driftCharge >= 1.6 ? 1 : 0;
+    for (const side of [-1, 1]) {
+      const x = r.x + rx * side * 0.98 - fx * 1.12;
+      const z = r.z + rz * side * 0.98 - fz * 1.12;
+      this.addSkid(x, r.y + 0.082, z, r.yaw);
+      this.spawnSmoke(
+        x, r.y + 0.22, z,
+        -fx * 2.4 + (Math.random() - 0.5) * 2.6,
+        1.3 + Math.random() * 1.3,
+        -fz * 2.4 + (Math.random() - 0.5) * 2.6,
+        tier,
+      );
+    }
+  }
+
+  updateSkidsAndSmoke(dt) {
+    const dummy = this.skidDummy;
+    const opacities = this.skidMesh.geometry.attributes.aOpacity.array;
+    let count = 0;
+    for (const s of this.skids) {
+      if (s.life <= 0) continue;
+      s.life -= dt;
+      const alpha = Math.min(1, s.life / 3) * 0.85;
+      dummy.position.set(s.x, s.y, s.z);
+      dummy.rotation.set(0, s.yaw, 0);
+      dummy.scale.set(0.42, 1, 1.05);
+      dummy.updateMatrix();
+      this.skidMesh.setMatrixAt(count, dummy.matrix);
+      opacities[count] = Math.max(0, alpha);
+      count += 1;
+    }
+    this.skidMesh.count = count;
+    if (count) {
+      this.skidMesh.instanceMatrix.needsUpdate = true;
+      this.skidMesh.geometry.attributes.aOpacity.needsUpdate = true;
+    }
+
+    const pos = this.smokePoints.geometry.attributes.position.array;
+    const sizes = this.smokePoints.geometry.attributes.aSize.array;
+    const alphas = this.smokePoints.geometry.attributes.aAlpha.array;
+    let n = 0;
+    for (let i = this.smoke.length - 1; i >= 0; i -= 1) {
+      const p = this.smoke[i];
+      p.life += dt;
+      if (p.life >= p.maxLife) {
+        this.smoke.splice(i, 1);
+        continue;
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      p.vx *= Math.exp(-1.4 * dt);
+      p.vz *= Math.exp(-1.4 * dt);
+      const t = p.life / p.maxLife;
+      pos[n * 3] = p.x;
+      pos[n * 3 + 1] = p.y;
+      pos[n * 3 + 2] = p.z;
+      sizes[n] = p.size * (1 + t * 2.3);
+      alphas[n] = (1 - t) * (1 - t) * 0.56;
+      n += 1;
+    }
+    this.smokePoints.geometry.setDrawRange(0, n);
+    if (n) {
+      this.smokePoints.geometry.attributes.position.needsUpdate = true;
+      this.smokePoints.geometry.attributes.aSize.needsUpdate = true;
+      this.smokePoints.geometry.attributes.aAlpha.needsUpdate = true;
+    }
+  }
+
   emitBoostTrail(r, dt) {
     const color = r.starTimer > 0
       ? this.particleColor.setHSL((this.elapsed * 1.8 + r.number * 0.2) % 1, 0.95, 0.6).getHex()
@@ -1167,6 +1378,7 @@ export class KartGame {
       this.particleMesh.instanceMatrix.needsUpdate = true;
       if (this.particleMesh.instanceColor) this.particleMesh.instanceColor.needsUpdate = true;
     }
+    this.updateSkidsAndSmoke(dt);
   }
 
   finishRace() {
@@ -1280,7 +1492,9 @@ export class KartGame {
       fps: Math.round(this.fps || 60),
       drawCalls: info.render.calls,
       triangles: info.render.triangles,
-      entities: this.racers.length + this.projectiles.length + this.particles.length + this.world.itemBoxes.length,
+      shadows: Boolean(this.world?.sun?.castShadow),
+      entities: this.racers.length + this.projectiles.length + this.particles.length
+        + this.world.itemBoxes.length + this.skidMesh.count + this.smoke.length,
       tick: this.tick,
     };
   }
@@ -1306,11 +1520,27 @@ export class KartGame {
     });
     check('distinctLongerRoutes', () => {
       const [a, b, c] = TRACKS.map((def) => buildTrack(def).length);
+      const signatures = new Set(TRACKS.map((def) => JSON.stringify(def.points)));
       return [
-        b > a * 1.8 && c > a * 2.0 && Math.abs(b - c) > 100,
-        `Track lengths: ${a.toFixed(0)}m / ${b.toFixed(0)}m / ${c.toFixed(0)}m.`,
+        signatures.size === 3 && b > a * 1.8 && c > a * 2.0 && Math.abs(b - c) > 100,
+        `Distinct routes: ${a.toFixed(0)}m / ${b.toFixed(0)}m / ${c.toFixed(0)}m.`,
       ];
     });
+    check('eightRacers', () => {
+      const ids = new Set(RACERS.map((r) => r.id));
+      const numbers = new Set(RACERS.map((r) => r.number));
+      return [
+        RACERS.length === 8 && ids.size === 8 && numbers.size === 8
+          && RACERS.filter((r) => r.isPlayer).length === 1
+          && RACERS.filter((r) => !r.isPlayer).every((r) => KARTS.some((k) => k.id === r.kartId)
+            && DRIVERS.some((d) => d.id === r.driverId)),
+        '8 racers on the grid (1 player + 7 AI) with unique numbers and valid karts/drivers.',
+      ];
+    });
+    check('doubleWidthRoads', () => [
+      TRACKS.length === 3 && TRACKS.every((t) => t.width >= 32 && t.width <= 34),
+      `Road widths: ${TRACKS.map((t) => t.width).join('m / ')}m.`,
+    ]);
     check('splineClosedAndProjectable', () => {
       for (const def of TRACKS) {
         const tr = buildTrack(def);
