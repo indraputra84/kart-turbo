@@ -1,7 +1,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { TRACKS, buildTrack, advanceLap, shortestAngleDelta } from './tracks.js';
 import { buildWorld, groundPlaneYaw, gantryPillarPositions, computeScenery, tntTexture } from './world.js';
-import { createKart } from './kart.js';
+import { createKart, disposeKart } from './kart.js';
 import { KARTS, DRIVERS, getKart, getDriver, applyKartMods } from './garage.js';
 import { AudioEngine } from './audio.js';
 
@@ -170,6 +170,7 @@ export class KartGame {
     this.phase = 'menu';
     this.selectedKartId = KARTS[0].id;
     this.selectedDriverId = DRIVERS[0].id;
+    this.garageUserEdited = false;
     this.world = null;
     this.racers = [];
     this.projectiles = [];
@@ -306,7 +307,7 @@ export class KartGame {
     try {
       const saved = await this.storage.getJson('turbo-kart-best-laps');
       if (saved && typeof saved === 'object') this.bestLaps = saved;
-      this.ui.renderTrackCards?.(this.bestLaps);
+      this.ui.renderTrackCards?.(this.bestLaps, this.selectedTrackId);
     } catch {
       this.bestLaps = {};
     }
@@ -322,13 +323,16 @@ export class KartGame {
   }
 
   async loadGarage() {
-    if (!this.storage) return;
+    if (!this.storage || this.garageUserEdited) return;
     try {
       const saved = await this.storage.getJson('turbo-kart-garage');
+      if (this.garageUserEdited) return;
       if (saved && typeof saved === 'object') this.setGarage(saved.kartId, saved.driverId);
     } catch {
-      this.selectedKartId = KARTS[0].id;
-      this.selectedDriverId = DRIVERS[0].id;
+      if (!this.garageUserEdited) {
+        this.selectedKartId = KARTS[0].id;
+        this.selectedDriverId = DRIVERS[0].id;
+      }
     }
   }
 
@@ -344,11 +348,18 @@ export class KartGame {
   setGarage(kartId = this.selectedKartId, driverId = this.selectedDriverId, persist = false) {
     const kart = getKart(kartId);
     const driver = getDriver(driverId);
+    if (persist) this.garageUserEdited = true;
+    if (kart.id === this.selectedKartId && driver.id === this.selectedDriverId && this.racers[0]) {
+      this.ui.setGarageSelection?.(kart.id, driver.id);
+      if (persist) this.saveGarage();
+      return;
+    }
     this.selectedKartId = kart.id;
     this.selectedDriverId = driver.id;
     const player = this.racers[0];
     if (player) {
       this.scene.remove(player.kart.root);
+      disposeKart(player.kart.root);
       player.kart = createKart({ kart, driver, number: 1, isPlayer: true });
       player.name = driver.name;
       player.kartSpec = kart;

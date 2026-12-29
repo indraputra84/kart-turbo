@@ -123,11 +123,26 @@ const ui = {
       wrap.append(btn);
     }
   },
+  syncGarageCards(kartId, driverId) {
+    for (const btn of document.querySelectorAll('#kart-cards .garage-card')) {
+      const sel = btn.dataset.kartId === kartId;
+      btn.classList.toggle('selected', sel);
+      const pill = btn.querySelector('.garage-head .pill');
+      if (pill) pill.textContent = sel ? '✓ SELECTED' : getKart(btn.dataset.kartId).tag;
+    }
+    for (const btn of document.querySelectorAll('#driver-cards .garage-card')) {
+      const sel = btn.dataset.driverId === driverId;
+      btn.classList.toggle('selected', sel);
+      const pill = btn.querySelector('.garage-head .pill');
+      if (pill) pill.textContent = sel ? '✓ SELECTED' : getDriver(btn.dataset.driverId).species;
+    }
+  },
   setGarageSelection(kartId, driverId) {
     const kart = getKart(kartId);
     const driver = getDriver(driverId);
-    this.renderKartCards(kart.id, driver.id);
-    this.renderDriverCards(kart.id, driver.id);
+    if (!$('kart-cards').children.length) this.renderKartCards(kart.id, driver.id);
+    if (!$('driver-cards').children.length) this.renderDriverCards(kart.id, driver.id);
+    this.syncGarageCards(kart.id, driver.id);
     $('garage-summary').innerHTML = `${driver.emoji} <span>${driver.name}</span> · ${kart.emoji} ${kart.name}`;
     $('preview-kart-name').textContent = `${kart.emoji} ${kart.name}`;
     $('preview-driver-name').textContent = `${driver.emoji} ${driver.name} the ${driver.species} · ${driver.trait}`;

@@ -30,13 +30,17 @@ const rounded = (opts) => createRoundedBox({ segments: 2, ...opts });
 
 function mergeStaticParts(group, exclude = new Set()) {
   const parts = [];
+  group.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(group.matrixWorld).invert();
+  const rel = new THREE.Matrix4();
   group.traverse((o) => {
     if (o.isMesh && !exclude.has(o) && !o.material?.transparent) parts.push(o);
   });
   const byMaterial = new Map();
   for (const mesh of parts) {
-    mesh.updateMatrix();
-    const geo = mesh.geometry.clone().applyMatrix4(mesh.matrix);
+    // Bake the transform relative to `group`, preserving nested parent transforms (e.g. head).
+    rel.multiplyMatrices(inv, mesh.matrixWorld);
+    const geo = mesh.geometry.clone().applyMatrix4(rel);
     if (!byMaterial.has(mesh.material)) byMaterial.set(mesh.material, []);
     byMaterial.get(mesh.material).push(geo);
   }
@@ -50,6 +54,22 @@ function mergeStaticParts(group, exclude = new Set()) {
       m.receiveShadow = true;
       group.add(m);
     }
+  }
+}
+
+/** Release GPU resources when a kart is replaced in the garage or showcase. */
+export function disposeKart(root) {
+  const geos = new Set();
+  const mats = new Set();
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    if (o.geometry) geos.add(o.geometry);
+    for (const m of (Array.isArray(o.material) ? o.material : [o.material])) if (m) mats.add(m);
+  });
+  for (const g of geos) g.dispose();
+  for (const m of mats) {
+    for (const v of Object.values(m)) if (v?.isTexture) v.dispose();
+    m.dispose();
   }
 }
 

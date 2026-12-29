@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { createKart } from './kart.js';
+import { createKart, disposeKart } from './kart.js';
 import { getKart, getDriver } from './garage.js';
 
 export function createShowcase() {
@@ -61,7 +61,10 @@ export function createShowcase() {
   const size = new THREE.Vector2();
 
   function setSelection(kartId, driverId) {
-    if (current) scene.remove(current.root);
+    if (current) {
+      scene.remove(current.root);
+      disposeKart(current.root);
+    }
     const kart = getKart(kartId);
     const driver = getDriver(driverId);
     current = createKart({ kart, driver, number: 1 });
