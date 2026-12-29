@@ -24,7 +24,10 @@ renderer.shadowMap.autoUpdate = false;
 const sceneRT = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, {
   depthBuffer: true, stencilBuffer: false,
 });
+// Scene pass encodes sRGB; store raw RGBA8 so FXAA blends gamma-space values
+// and writes them straight out without a darkening decode/encode round-trip.
 sceneRT.texture.colorSpace = THREE.SRGBColorSpace;
+sceneRT.texture.internalFormat = 'RGBA8';
 const fxaaScene = new THREE.Scene();
 const fxaaCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 const fxaaMaterial = new THREE.ShaderMaterial({

@@ -66,7 +66,7 @@ function makeCanvasTexture(w, h, draw, srgb = true) {
 function asphaltTextures(theme, edgeGlow, baseColor) {
   const edge = '#' + new THREE.Color(edgeGlow).getHexString();
   const base = '#' + new THREE.Color(
-    baseColor ?? (theme === 'neon' ? 0x454f73 : theme === 'frost' ? 0x3c4756 : 0x383e47),
+    baseColor ?? (theme === 'neon' ? 0x525d84 : theme === 'frost' ? 0x495563 : 0x454c55),
   ).getHexString();
   const seed = theme.length * 977 + 13;
   const size = 512;
@@ -1371,7 +1371,6 @@ export function buildWorld(scene, track) {
   const sunOffset = new THREE.Vector3(def.sun.position.x, def.sun.position.y, def.sun.position.z);
   const sun = createSunLight({
     ...def.sun,
-    color: def.theme === 'neon' ? def.sun.color : new THREE.Color(def.sun.color).multiplyScalar(0.85).getHex(),
     radius: 68,
     mapSize: 1024,
   });
@@ -1437,9 +1436,11 @@ export function buildWorld(scene, track) {
   const asphalt = asphaltTextures(def.theme, def.edgeGlow, def.roadColor);
   const emissiveTex = roadEmissiveTexture(def.theme, def.edgeGlow);
   // Aggregate grain, tar seams and polished grooves are baked into the albedo;
-  // Lambert shading avoids multiple per-pixel PBR lookups across the road.
-  const roadMat = new THREE.MeshLambertMaterial({
+  // lightweight Phong gives back the sun sheen without PBR's extra map lookups.
+  const roadMat = new THREE.MeshPhongMaterial({
     map: asphalt.map,
+    specular: def.theme === 'neon' ? 0x5a6b96 : 0x3c424b,
+    shininess: def.theme === 'neon' ? 38 : 18,
     emissiveMap: emissiveTex,
     emissive: emissiveTex ? 0xffffff : 0x000000,
     emissiveIntensity: emissiveTex ? 0.85 : 0,
