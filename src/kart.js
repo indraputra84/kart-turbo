@@ -30,12 +30,15 @@ const rounded = (opts) => createRoundedBox({ segments: 2, ...opts });
 
 function mergeStaticParts(group, exclude = new Set()) {
   const parts = [];
-  group.updateMatrixWorld(true);
-  const inv = new THREE.Matrix4().copy(group.matrixWorld).invert();
-  const rel = new THREE.Matrix4();
   group.traverse((o) => {
     if (o.isMesh && !exclude.has(o) && !o.material?.transparent) parts.push(o);
   });
+  if (!parts.length) return;
+  // Refresh ancestors too so nested parents (e.g. the driver's head group)
+  // keep their exact transform when baked into the merged geometry.
+  group.updateWorldMatrix(true, true);
+  const inv = new THREE.Matrix4().copy(group.matrixWorld).invert();
+  const rel = new THREE.Matrix4();
   const byMaterial = new Map();
   for (const mesh of parts) {
     // Bake the transform relative to `group`, preserving nested parent transforms (e.g. head).
