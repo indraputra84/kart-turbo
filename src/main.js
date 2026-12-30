@@ -694,42 +694,14 @@ window.__omGame = {
 // Main loop
 let last = performance.now();
 let smoothFps = 60;
-let slowSeconds = 0;
-let qualityReduced = false;
-let shadowsReduced = false;
-let frameCount = 0;
-let shadowInterval = 3;
 function frame(now) {
   const rawDt = Math.max(0.001, (now - last) / 1000);
   last = now;
   smoothFps = smoothFps * 0.9 + (1 / rawDt) * 0.1;
   game.fps = Math.round(smoothFps);
-  // Quality ladder never lowers resolution (no blurry upscaling) and only
-  // reacts during active racing, not while the menu showcase also renders.
-  if (game.phase !== 'racing' && game.phase !== 'countdown') {
-    slowSeconds = 0;
-  } else if (smoothFps < 50) slowSeconds += rawDt;
-  else if (smoothFps > 56) slowSeconds = 0;
-  if (!qualityReduced && slowSeconds > 2.5) {
-    // Stage 1: lighten shadow work; resolution stays native (never blurry).
-    const sun = game.world?.sun;
-    if (sun) {
-      sun.shadow.mapSize.set(512, 512);
-      sun.shadow.map?.dispose();
-      sun.shadow.map = null;
-      renderer.shadowMap.needsUpdate = true;
-    }
-    shadowInterval = 5;
-    qualityReduced = true;
-    slowSeconds = 0;
-  } else if (qualityReduced && !shadowsReduced && slowSeconds > 4) {
-    if (game.world?.sun) game.world.sun.castShadow = false;
-    renderer.shadowMap.needsUpdate = true;
-    shadowsReduced = true;
-  }
-  if (game.world?.sun?.castShadow && frameCount++ % shadowInterval === 0) {
-    renderer.shadowMap.needsUpdate = true;
-  }
+  // Full-resolution rendering and 1024px shadows are never degraded.
+  // Refresh shadows every frame so they stay locked to moving karts.
+  renderer.shadowMap.needsUpdate = true;
   let remaining = Math.min(0.25, rawDt);
   while (remaining > 0.0001) {
     const step = Math.min(1 / 30, remaining);

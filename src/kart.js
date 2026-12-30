@@ -150,7 +150,7 @@ function buildAnimalDriver(driver, suitMat, darkMat, accentMat, visorMat) {
   const furMat = createMaterial(MaterialPreset.CLOTH, { color: driver.fur, roughness: 0.88 });
   const muzzleMat = createMaterial(MaterialPreset.CLOTH, { color: driver.muzzle, roughness: 0.9 });
   const innerMat = createMaterial(MaterialPreset.CLOTH, { color: driver.earInner, roughness: 0.9 });
-  const eyeMat = createMaterial(MaterialPreset.GLASS, { color: 0x11131a, roughness: 0.12, metalness: 0.1 });
+  const eyeMat = createMaterial(MaterialPreset.GLASS, { color: 0x11131a, roughness: 0.12, metalness: 0.1, opacity: 0.92 });
   const shineMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const noseMat = createMaterial(MaterialPreset.LEATHER, { color: 0x1b1d24 });
 
@@ -408,7 +408,7 @@ export function createKart({ kart = KARTS[0], driver = DRIVERS[0], number = 1, i
   const rimMat = createMaterial(MaterialPreset.METAL, { color: 0xd9e1ec });
   const seatMat = createMaterial(MaterialPreset.LEATHER, { color: 0x22242c });
   const suitMat = createMaterial(MaterialPreset.CLOTH, { color: driver.accent });
-  const visorMat = createMaterial(MaterialPreset.GLASS, { color: 0x16c5e8, metalness: 0.2, roughness: 0.1, clearcoat: 1 });
+  const visorMat = createMaterial(MaterialPreset.GLASS, { color: 0x16c5e8, metalness: 0.2, roughness: 0.1, clearcoat: 1, opacity: 0.62 });
   const lampMat = createMaterial(MaterialPreset.EMISSIVE, { color: 0xfff5c0, emissive: 0xfff5c0, emissiveIntensity: 1.8 });
   const tailMat = createMaterial(MaterialPreset.EMISSIVE, { color: 0xff2b2b, emissive: 0xff2b2b, emissiveIntensity: 1.6 });
   const carbonMat = createMaterial(MaterialPreset.GUNMETAL, { color: 0x141922, roughness: 0.36, metalness: 0.65 });
@@ -739,15 +739,19 @@ export function createKart({ kart = KARTS[0], driver = DRIVERS[0], number = 1, i
     root.add(underglow);
   }
 
-  const exclude = new Set(flames);
+  // Every driver part moves only with `driverGroup`, so batch all opaque parts
+  // by material (nested head transforms are baked in) instead of issuing dozens
+  // of separate draw calls per kart in both the main and shadow passes.
   driverGroup.traverse((o) => {
     if (o.isMesh) {
-      exclude.add(o);
-      o.castShadow = true;
+      o.castShadow = !o.material?.transparent;
       o.receiveShadow = true;
     }
   });
+  const exclude = new Set(flames);
+  driverGroup.traverse((o) => { if (o.isMesh) exclude.add(o); });
   mergeStaticParts(body, exclude);
+  mergeStaticParts(driverGroup);
   // Shield bubble & machine-gun barrels (toggle via racer state).
   const shield = new THREE.Mesh(
     new THREE.IcosahedronGeometry(2.4, 1),

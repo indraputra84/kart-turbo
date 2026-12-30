@@ -121,9 +121,10 @@ const PRESET_PARAMETERS = Object.freeze({
   glass: {
     metalness: 0,
     roughness: 0.05,
-    transmission: 0.95,
-    thickness: 0.4,
+    clearcoat: 1,
+    clearcoatRoughness: 0.05,
     transparent: true,
+    opacity: 0.68,
   },
   emissive: { metalness: 0, roughness: 0.4, emissiveIntensity: 2 },
 });
