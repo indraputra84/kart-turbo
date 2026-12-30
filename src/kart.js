@@ -395,7 +395,7 @@ function buildAnimalDriver(driver, suitMat, darkMat, accentMat, visorMat) {
   return group;
 }
 
-export function createKart({ kart = KARTS[0], driver = DRIVERS[0], number = 1, isPlayer = false } = {}) {
+export function createKart({ kart = KARTS[0], driver = DRIVERS[0], number = 1 } = {}) {
   const spec = STYLES[kart.style] || STYLES.classic;
   const root = new THREE.Group();
   const body = new THREE.Group();
@@ -409,11 +409,8 @@ export function createKart({ kart = KARTS[0], driver = DRIVERS[0], number = 1, i
   const seatMat = createMaterial(MaterialPreset.LEATHER, { color: 0x22242c });
   const suitMat = createMaterial(MaterialPreset.CLOTH, { color: driver.accent });
   const visorMat = createMaterial(MaterialPreset.GLASS, { color: 0x16c5e8, metalness: 0.2, roughness: 0.1, clearcoat: 1, opacity: 0.62 });
-  const lampMat = createMaterial(MaterialPreset.EMISSIVE, { color: 0xfff5c0, emissive: 0xfff5c0, emissiveIntensity: 1.8 });
-  const tailMat = createMaterial(MaterialPreset.EMISSIVE, { color: 0xff2b2b, emissive: 0xff2b2b, emissiveIntensity: 1.6 });
   const carbonMat = createMaterial(MaterialPreset.GUNMETAL, { color: 0x141922, roughness: 0.36, metalness: 0.65 });
   const chromeMat = createMaterial(MaterialPreset.METAL, { color: 0xeef4ff, roughness: 0.18 });
-  const glowMat = new THREE.MeshBasicMaterial({ color: kart.trim, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
   const flameMat = new THREE.MeshBasicMaterial({ color: 0x4dd2ff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
 
   const hex = '#' + new THREE.Color(kart.color).getHexString();
@@ -455,7 +452,7 @@ export function createKart({ kart = KARTS[0], driver = DRIVERS[0], number = 1, i
     body.add(sideDecal);
   }
 
-  // Bumpers + lamps
+  // Bumpers
   const frontBumper = rounded({ width: spec.bumperW, height: 0.22, depth: 0.28, radius: 0.06, material: darkMat });
   frontBumper.position.set(0, 0.38, spec.frontBumperZ);
   body.add(frontBumper);
@@ -464,15 +461,6 @@ export function createKart({ kart = KARTS[0], driver = DRIVERS[0], number = 1, i
   body.add(rearBumper);
 
   for (const side of [-1, 1]) {
-    const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.03, 10, 20), chromeMat);
-    bezel.position.set(side * Math.min(0.58, spec.bodyW * 0.36), spec.bodyY + 0.08, spec.frontBumperZ + 0.06);
-    body.add(bezel);
-    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.13, 18, 14), lampMat);
-    lamp.position.set(side * Math.min(0.58, spec.bodyW * 0.36), spec.bodyY + 0.08, spec.frontBumperZ);
-    body.add(lamp);
-    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.09, 0.06), tailMat);
-    tail.position.set(side * Math.min(0.52, spec.bodyW * 0.34), spec.bodyY + 0.14, spec.rearBumperZ - 0.13);
-    body.add(tail);
     // Aerodynamic side skirts and wheel-arch flares.
     const skirt = rounded({ width: 0.12, height: 0.12, depth: spec.bodyD * 0.68, radius: 0.04, material: carbonMat });
     skirt.position.set(side * (spec.bodyW * 0.5 + 0.06), 0.32, -0.05);
@@ -575,19 +563,11 @@ export function createKart({ kart = KARTS[0], driver = DRIVERS[0], number = 1, i
       thruster.rotation.x = Math.PI / 2;
       thruster.position.set(side * 0.9, 0.72, -1.05);
       body.add(thruster);
-      const glow = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.06, 10), glowMat);
-      glow.rotation.x = Math.PI / 2;
-      glow.position.set(side * 0.9, 0.72, -1.52);
-      body.add(glow);
       const fin = rounded({ width: 0.1, height: 0.55, depth: 0.75, radius: 0.03, material: trimMat });
       fin.position.set(side * 0.72, 1.12, -1.35);
       fin.rotation.z = side * -0.35;
       body.add(fin);
     }
-    const underglow = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 2.6), glowMat);
-    underglow.rotation.x = -Math.PI / 2;
-    underglow.position.set(0, 0.16, 0);
-    body.add(underglow);
   }
 
   // Cockpit + seat + animal driver
@@ -596,8 +576,6 @@ export function createKart({ kart = KARTS[0], driver = DRIVERS[0], number = 1, i
   body.add(seat);
 
   const driverGroup = buildAnimalDriver(driver, suitMat, darkMat, trimMat, visorMat);
-  // Merge the character by material; the whole driver group still leans/turns with steering.
-  mergeStaticParts(driverGroup);
   driverGroup.position.y = spec.driverY;
   body.add(driverGroup);
 
@@ -713,31 +691,6 @@ export function createKart({ kart = KARTS[0], driver = DRIVERS[0], number = 1, i
   const shadow = createContactShadow({ radius: 2.0, opacity: 0.52, resolution: 128 });
   shadow.position.y = 0.035;
   root.add(shadow);
-
-  // Player-only headlight beam and underbody light: accents the kart without
-  // multiplying shadow-casting lights for all eight racers.
-  if (isPlayer) {
-    // Additive beam/glow meshes give the same look without two extra dynamic
-    // lights in every PBR fragment shader across the whole scene.
-    const beam = new THREE.Mesh(
-      new THREE.ConeGeometry(1.6, 9, 16, 1, true).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({
-        color: 0xfff3d4, transparent: true, opacity: 0.045,
-        blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-      }),
-    );
-    beam.position.set(0, spec.bodyY + 0.2, spec.frontBumperZ + 4.5);
-    body.add(beam);
-    const underglow = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.8, 4.0).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({
-        color: kart.trim, transparent: true, opacity: 0.12,
-        blending: THREE.AdditiveBlending, depthWrite: false,
-      }),
-    );
-    underglow.position.set(0, 0.07, 0.2);
-    root.add(underglow);
-  }
 
   // Every driver part moves only with `driverGroup`, so batch all opaque parts
   // by material (nested head transforms are baked in) instead of issuing dozens

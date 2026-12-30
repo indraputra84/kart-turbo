@@ -360,7 +360,7 @@ export class KartGame {
     if (player) {
       this.scene.remove(player.kart.root);
       disposeKart(player.kart.root);
-      player.kart = createKart({ kart, driver, number: 1, isPlayer: true });
+      player.kart = createKart({ kart, driver, number: 1 });
       player.name = driver.name;
       player.kartSpec = kart;
       player.driverSpec = driver;
