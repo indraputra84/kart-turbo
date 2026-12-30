@@ -23,6 +23,9 @@ function cheapSkyShader(material) {
       float h = clamp(height, 0.0, 1.0);
       vec3 sky = mix(uHorizon, uZenith, sqrt(h) * 0.82 + h * 0.18);
       sky = mix(sky, uGround, 1.0 - smoothstep(-0.10, 0.0, height));
+      // The FXAA post pass applies ACES + sRGB to this linear sky; deepen the
+      // gradient first so the tone-mapped sky keeps its vivid blue.
+      sky = pow(max(sky, 0.0), vec3(1.9)) * 0.78;
       float d = clamp(dot(dir, uSunDirection), 0.0, 1.0);
       float d2 = d * d;
       float d4 = d2 * d2;

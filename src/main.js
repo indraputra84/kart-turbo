@@ -21,26 +21,49 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.shadowMap.autoUpdate = false;
 
 // Full-resolution FXAA keeps edges crisp without 4x MSAA's fill-rate cost.
+// Three.js skips tone mapping and sRGB output when rendering to a target, so
+// the target stays linear HDR and the post pass applies the same ACES + sRGB
+// transform the direct renderer would.
 const sceneRT = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, {
-  depthBuffer: true, stencilBuffer: false,
+  depthBuffer: true,
+  stencilBuffer: false,
+  type: THREE.HalfFloatType,
 });
-// Scene pass encodes sRGB; store raw RGBA8 so FXAA blends gamma-space values
-// and writes them straight out without a darkening decode/encode round-trip.
-sceneRT.texture.colorSpace = THREE.SRGBColorSpace;
-sceneRT.texture.internalFormat = 'RGBA8';
+sceneRT.texture.colorSpace = THREE.LinearSRGBColorSpace;
 const fxaaScene = new THREE.Scene();
 const fxaaCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 const fxaaMaterial = new THREE.ShaderMaterial({
   uniforms: {
     tDiffuse: { value: sceneRT.texture },
     uInvSize: { value: new THREE.Vector2(1 / window.innerWidth, 1 / window.innerHeight) },
+    uExposure: { value: renderer.toneMappingExposure },
   },
   vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
   fragmentShader: `
     uniform sampler2D tDiffuse;
     uniform vec2 uInvSize;
+    uniform float uExposure;
     varying vec2 vUv;
     float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+    vec3 aces(vec3 color) {
+      const mat3 IN = mat3(
+        vec3(0.59719, 0.07600, 0.02840),
+        vec3(0.35458, 0.90834, 0.13383),
+        vec3(0.04823, 0.01566, 0.83777)
+      );
+      const mat3 OUT = mat3(
+        vec3( 1.60475, -0.10208, -0.00327),
+        vec3(-0.53108,  1.10813, -0.07276),
+        vec3(-0.07367, -0.00605,  1.07602)
+      );
+      color = IN * (color * uExposure / 0.6);
+      vec3 a = color * (color + 0.0245786) - 0.000090537;
+      vec3 b = color * (0.983729 * color + 0.4329510) + 0.238081;
+      return clamp(OUT * (a / b), 0.0, 1.0);
+    }
+    vec3 toSRGB(vec3 c) {
+      return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+    }
     void main() {
       vec3 m = texture2D(tDiffuse, vUv).rgb;
       vec3 nw = texture2D(tDiffuse, vUv + vec2(-1.0, -1.0) * uInvSize).rgb;
@@ -50,20 +73,24 @@ const fxaaMaterial = new THREE.ShaderMaterial({
       float lm = luma(m), lnw = luma(nw), lne = luma(ne), lsw = luma(sw), lse = luma(se);
       float lo = min(lm, min(min(lnw, lne), min(lsw, lse)));
       float hi = max(lm, max(max(lnw, lne), max(lsw, lse)));
-      if (hi - lo < max(0.0312, hi * 0.125)) { gl_FragColor = vec4(m, 1.0); return; }
-      vec2 dir = vec2((lsw + lse) - (lnw + lne), (lne + lse) - (lnw + lsw));
-      float reduce = max((lnw + lne + lsw + lse) * 0.25 * 0.125, 0.0078125);
-      float rcp = 1.0 / (min(abs(dir.x), abs(dir.y)) + reduce);
-      dir = clamp(dir * rcp, vec2(-8.0), vec2(8.0)) * uInvSize;
-      vec3 rgbA = 0.5 * (
-        texture2D(tDiffuse, vUv + dir * (1.0 / 3.0 - 0.5)).rgb +
-        texture2D(tDiffuse, vUv + dir * (2.0 / 3.0 - 0.5)).rgb
-      );
-      vec3 rgbB = rgbA * 0.5 + 0.25 * (
-        texture2D(tDiffuse, vUv + dir * -0.5).rgb +
-        texture2D(tDiffuse, vUv + dir *  0.5).rgb
-      );
-      gl_FragColor = vec4((luma(rgbB) < lo || luma(rgbB) > hi) ? rgbA : rgbB, 1.0);
+      vec3 outColor = m;
+      if (hi - lo >= max(0.0312, hi * 0.125)) {
+        vec2 dir = vec2((lsw + lse) - (lnw + lne), (lne + lse) - (lnw + lsw));
+        float reduce = max((lnw + lne + lsw + lse) * 0.25 * 0.125, 0.0078125);
+        float rcp = 1.0 / (min(abs(dir.x), abs(dir.y)) + reduce);
+        dir = clamp(dir * rcp, vec2(-8.0), vec2(8.0)) * uInvSize;
+        vec3 rgbA = 0.5 * (
+          texture2D(tDiffuse, vUv + dir * (1.0 / 3.0 - 0.5)).rgb +
+          texture2D(tDiffuse, vUv + dir * (2.0 / 3.0 - 0.5)).rgb
+        );
+        vec3 rgbB = rgbA * 0.5 + 0.25 * (
+          texture2D(tDiffuse, vUv + dir * -0.5).rgb +
+          texture2D(tDiffuse, vUv + dir *  0.5).rgb
+        );
+        float lb = luma(rgbB);
+        outColor = (lb < lo || lb > hi) ? rgbA : rgbB;
+      }
+      gl_FragColor = vec4(toSRGB(aces(max(outColor, 0.0))), 1.0);
     }
   `,
   depthTest: false,
